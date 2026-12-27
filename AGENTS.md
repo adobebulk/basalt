@@ -158,7 +158,7 @@ Publishing photos happens through the **admin UI** (at `photos.ctsmith.org/admin
 
 ## Versioning
 
-Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.5.1**
+Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.5.2**
 
 ---
 
@@ -319,7 +319,7 @@ All routes implemented in `functions/api/[[route]].js`. Write routes stage to `_
 
 - `admin/public/index.html` is the source; `site/static/admin/index.html` is an identical copy. No build step, no dependencies beyond the Schibsted Grotesk web font.
 - Screens (`screens` object, addressed by hash such as `#/series/<slug>/<photo id>`): Series, Pool, Posts, Pages, Homepage. `site/data/basalt.yaml` decides which exist. From 900px wide there are three panes (list, sheet of photos, details); below that, one screen at a time with bottom tabs.
-- **Blue means "in progress":** the selected photo, and anything visitors can't see yet. Photo captions turn blue for edits made since the page was loaded; the publish box always lists everything pending. Don't use it for decoration.
+- **Blue means "not public yet":** it marks anything visitors can't see yet, plus the main button and the control in use. The selected photo gets a plain dark outline, not blue. Photo captions turn blue for edits made since the page was loaded; the publish box always lists everything pending. Don't use it for decoration.
 - Fields with `data-save` save themselves when left (`saveField`); checkboxes with `data-toggle` save on change and flip back if the save fails. Posts, pages and the splash editor have a Save button, and `state.dirty` guards against leaving with unsaved words.
 - Writes go through `queue(key, job)`, one at a time per key. Anything that can touch `settings.yaml` (including deletes, which clean up references) uses the `settings` key because settings are read-modify-write.
 - The API appends uploads to the end of a series; the admin then moves them to the top with `photoOrder` (`putFirst`).
@@ -371,7 +371,10 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ## Current state (last updated: 2026-12-27)
 
-### v0.5.1 — CURRENT
+### v0.5.2 — CURRENT
+- The selected photo gets a plain, thin dark outline. The hand-drawn blue loop around it is gone.
+
+### v0.5.1
 - Fix: a hidden series' photo no longer shows as the homepage hero (its link would 404). On a phone, opening a photo starts at its top and going back returns to the same place in the series. `photoOrder` ignores repeated ids. Allowing downloads now asks first, because the original keeps its location data and is public at once.
 - Docs: checked against the code after v0.4.3 to v0.5.0. RUNBOOK.md is marked as finished history, and the "Phase 0 open" notes are gone.
 - Pool photo pages open for anyone with the link again (v0.5.0 removed them on the next pool change), but stay out of the sitemap, RSS and search engines: `[[cascade]]` for `/projects/_pool/**` in `site/hugo.toml` plus a `noindex` tag in `head.html`. Instances must copy that cascade into their own `hugo.toml`.
