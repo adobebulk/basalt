@@ -69,7 +69,8 @@
       {{- end -}}
     {{- end -}}
     {{- $heroPermalink := printf "/projects/%s/%s/" $heroSeriesSlug $heroPhotoId -}}
-    <section class="relative overflow-hidden" style="aspect-ratio:16/9;max-height:80vh;">
+    {{/* width:100% is required: with an automatic width, max-height shrinks the width through aspect-ratio and the hero sits left on wide screens. */}}
+    <section class="relative overflow-hidden" style="width:100%;aspect-ratio:16/9;max-height:80vh;">
       <a href="{{ $heroPermalink }}" style="position:absolute;inset:0;z-index:1;" aria-label="View photo"></a>
       <img
         src="{{ partial "asset-url.html" (dict "photo" $heroPhoto "key" $heroKey "file" "1200.jpg") }}"
