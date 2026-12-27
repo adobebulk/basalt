@@ -158,7 +158,7 @@ Publishing photos happens through the **admin UI** (at `photos.ctsmith.org/admin
 
 ## Versioning
 
-Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.4.2**
+Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.4.3**
 
 ---
 
@@ -356,9 +356,13 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ---
 
-## Current state (last updated: 2026-11-05)
+## Current state (last updated: 2026-12-27)
 
-### v0.4.2 — CURRENT
+### v0.4.3 — CURRENT
+- Hardening: `deployWatch` is declared with the other admin state, above startup. In static-photos it was read before its `let` had run, so `refreshStagingStatus()` threw on load and the Rebuild bar said "Site up to date" with changes pending. Basalt's async `boot()` happened to avoid it.
+- Series detail: "Add photos" and "Add from pool" now sit above the photo list instead of below it.
+
+### v0.4.2
 - Fix: uploads could show the wrong (previously deleted or moved-out-of-pool) photo. Cause: `nextPhotoId()` was max+1, so deleting or moving out the top photo freed its id, and the transform source `${ASSETS_R2_PUBLIC_URL}/<slug>/<id>/original.jpg` was edge-cached and never purged, so a reused id baked the old image.
 - Manifests now carry `lastPhotoId` (series and pool); upload, pool process and from-pool persist it in the same manifest write, and photo delete, pool discard and pool move-out record it from the pre-removal list, so ids are never reused — including on legacy manifests that predate the field.
 - `generateVariants()` transforms from a unique `_transform/<uuid>.jpg` source in ASSETS_BUCKET and deletes it afterwards, so a bake can never read a stale cached original and a private original is never exposed at `/assets/<slug>/<id>/original.jpg`. The source URL is never logged, `/assets` refuses `_transform/` keys, and the URL is purged from the CDN after the object is deleted. A Worker killed mid-transform can leave an unguessable `_transform/` object behind. Photo delete, pool discard and pool-move also purge the R2-domain original URL.
