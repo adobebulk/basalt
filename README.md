@@ -2,7 +2,7 @@
 
 A self-hostable Hugo CMS with a serverless admin panel, Cloudflare R2 asset storage, and GitHub-based content versioning. Supports photo series with a full image-processing pipeline, text posts, and is designed to add new content types cleanly alongside existing ones.
 
-Everything runs on **Cloudflare + GitHub**. Photos live in R2 (never git). Metadata commits are text-only. Current version: **0.4.4**
+Everything runs on **Cloudflare + GitHub**. Photos live in R2 (never git). Metadata commits are text-only. Current version: **0.5.0**
 
 This repo is the **engine**. A live site is a separate **instance** (own Pages project, R2, Access, secrets) that sets `site/data/basalt.yaml` and optionally overlays Hugo templates. See **BASALT.md**.
 
@@ -21,7 +21,7 @@ You (phone or laptop, anywhere)
         3. PUT original → ORIGINALS_BUCKET (private R2)
         4. stage metadata changes to _pending/ in R2
 
-Admin "Rebuild" button
+Admin "Publish" button
   → flushes staged changes → one GitHub commit → Cloudflare Pages build
 
 GitHub repo (Hugo source + manifests — NO image binaries)
@@ -55,7 +55,7 @@ Visitor → yourdomain.com          Hugo static output via Pages CDN
 | Image resizing | Cloudflare Image Transforms via Workers — 600/1200/2400 px AVIF + JPEG, EXIF stripped |
 | Admin backend | Cloudflare Pages Functions (`/api/*`) |
 | Auth | Cloudflare Access (gates `/admin*` and `/api*`) |
-| Deploy trigger | Cloudflare Pages deploy hook (the admin "Rebuild" button) |
+| Deploy trigger | Cloudflare Pages deploy hook (the admin "Publish changes" button) |
 
 ---
 
@@ -150,7 +150,7 @@ The admin needs to commit metadata changes (manifests, post content) back to you
 
 ### Step 7 — Create a deploy hook
 
-The admin "Rebuild" button needs a URL to POST to in order to trigger a Pages build.
+The admin "Publish changes" button needs a URL to POST to in order to trigger a Pages build.
 
 1. In your Pages project: **Settings → Builds & deployments → Deploy hooks → Add deploy hook**.
 2. Name it `admin-rebuild`, target the `main` branch.
@@ -208,7 +208,7 @@ Everything under `/` and `/assets/*` stays public automatically (no policy = no 
 
 ### Step 10 — Configure the site
 
-Edit `site/data/settings.yaml` (or use the Settings panel in the admin once it's live):
+Edit `site/data/settings.yaml` (or use the Homepage screen in the admin once it's live):
 
 ```yaml
 title: "My Site"
@@ -269,9 +269,9 @@ The photo upload pipeline resizes images via Cloudflare Image Transforms. This n
 
 1. **Upload** content via the admin panel at `/admin`. Photos are resized and stored in R2; metadata is staged in `_pending/` (inside ORIGINALS_BUCKET). Text posts are staged there too.
 2. **Edit** captions, settings, post body — all changes remain staged and immediately visible in the admin.
-3. **Rebuild** — the "Rebuild" button flushes all staged changes into a single GitHub commit, then POSTs to the deploy hook. Cloudflare Pages rebuilds the site (~30 seconds). When `CF_ACCOUNT_ID` and `CF_API_TOKEN` (Pages Read) are set, the rebuild bar polls `GET /api/deploy-status` until the production deploy finishes or three minutes elapse.
+3. **Publish** — the "Publish changes" button flushes all staged changes into a single GitHub commit, then POSTs to the deploy hook. Cloudflare Pages rebuilds the site (~30 seconds). When `CF_ACCOUNT_ID` and `CF_API_TOKEN` (Pages Read) are set, the admin polls `GET /api/deploy-status` until the production deploy finishes or three minutes elapse.
 
-Staged changes never go to visitors until Rebuild is pressed. You can stage as many changes as you want and ship them all at once. Photo ids are never reused (each series manifest keeps a `lastPhotoId` high-water mark), and every bake transforms from a fresh, unguessable temporary object, so a new upload can never pick up a previously cached image and private originals are never exposed. If a photo ever shows the wrong image, its card's **↻ Re-process** button rebuilds the variants from the stored original. Re-processing bumps the photo's revision, so its public URLs change and visitors' browsers fetch the new image after the next Rebuild. Manifest writes use compare-and-swap, so two admin tabs or a scheduler working at once cannot hand out the same photo id or drop each other's edits. Settings reads can degrade when GitHub is unavailable, but settings writes require a readable GitHub baseline unless a staged settings file already exists.
+Staged changes never go to visitors until you publish. The admin lists what is waiting and marks it in blue. You can stage as many changes as you want and ship them all at once. Photo ids are never reused (each series manifest keeps a `lastPhotoId` high-water mark), and every bake transforms from a fresh, unguessable temporary object, so a new upload can never pick up a previously cached image and private originals are never exposed. If a photo ever shows the wrong image, **Remake this photo** in its details rebuilds the variants from the stored original. Remaking a photo bumps the photo's revision, so its public URLs change and visitors' browsers fetch the new image after the next publish. Manifest writes use compare-and-swap, so two admin tabs or a scheduler working at once cannot hand out the same photo id or drop each other's edits. Settings reads can degrade when GitHub is unavailable, but settings writes require a readable GitHub baseline unless a staged settings file already exists.
 
 ---
 
@@ -314,7 +314,7 @@ No image files ever enter `content/` or git. All assets live in R2.
 
 ## Customising
 
-**Site identity** — edit `site/data/settings.yaml` or use the admin Settings panel:
+**Site identity** — edit `site/data/settings.yaml` or use the admin's Homepage screen:
 - `title` — displayed in the browser tab and header
 - `navLabel` — navigation label for the projects/series section
 - `photographer` — shown in the footer
@@ -351,7 +351,7 @@ npx wrangler tail                    # live Function logs in production
 | `ASSETS_R2_PUBLIC_URL` | Var | Custom domain on assets R2 bucket — used as image transform source |
 | `PUBLIC_ORIGIN` | Var | Public site origin — used for CDN purge URLs |
 | `CF_ZONE_ID` | Var | *(optional)* Zone ID for CDN cache purge on asset deletion |
-| `CF_ACCOUNT_ID` | Var | *(optional)* Account ID — admin Rebuild bar polls Pages deploy status |
+| `CF_ACCOUNT_ID` | Var | *(optional)* Account ID — admin polls Pages deploy status after publishing |
 | `CF_API_TOKEN` | Secret | *(optional)* Cache Purge and/or **Cloudflare Pages Read** |
 | `CF_PAGES_PROJECT` | Var | *(optional)* Pages project name; defaults to `basalt` |
 
