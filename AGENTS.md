@@ -305,7 +305,7 @@ All routes implemented in `functions/api/[[route]].js`. Write routes stage to `_
 - **Build variant URLs with `partials/asset-url.html`** (`partial "asset-url.html" (dict "photo" $p "file" "600.jpg")`, optional `"key"`). It appends `?v=<rev>` after a rebake, because variants are rewritten in place and `/assets` is cached immutable. Pass an empty `dict` rather than nil when there may be no photo.
 - **og:image / twitter:image** must be absolute. `og.html` uses `absURL` on the root-relative asset path to produce `https://photos.ctsmith.org/assets/<key>/1200.jpg`. (Always JPEG, never AVIF — unfurlers don't render AVIF.)
 - **Homepage** (`index.html`): 4 sections — hero, featured row, series grid, recent posts strip.
-  - Hero: full page width at 16:9, capped at `80vh` tall; the photo is center-cropped to fit. `heroPhotoKey` is split on `/` to get `<series-slug>/<photo-id>`; series page is looked up via `site.GetPage` to find the photo's caption; clicking the hero goes to `/projects/<slug>/<id>/` (always derived, never from `heroLink`); caption renders as a gradient overlay if present.
+  - Hero: left out when its series is hidden or the photo is gone. Otherwise full page width at 16:9, capped at `80vh` tall; the photo is center-cropped to fit. `heroPhotoKey` is split on `/` to get `<series-slug>/<photo-id>`; series page is looked up via `site.GetPage` to find the photo's caption; clicking the hero goes to `/projects/<slug>/<id>/` (always derived, never from `heroLink`); caption renders as a gradient overlay if present.
   - Featured row: supports `type: series`, `post`, or `photo`. Photo type looks up the photo in the series manifest and links to the photo permalink. Recent posts strip deduplicates against featured posts.
 - **Series page** (`projects/section.html`): grid thumbnails (600) + PhotoSwipe full (2400). First 6 eager, rest lazy. Photos with a `body` show a `✦` badge; clicking opens the lightbox; "Full post →" link appears in the lightbox when the current photo has body text.
 - **Per-photo permalink** (`projects/single.html`): `/projects/<slug>/<id>/` — "← Series Title" back link at top; photo is wrapped in a PhotoSwipe anchor (single-item gallery, same CDN and init pattern as series page); prev/next navigation between photos in the series; conditional download link; optional `body` rendered as markdown below.
@@ -343,7 +343,7 @@ During local `wrangler pages dev`, logs print to the terminal.
 - **Cloudflare Access** gates `/admin*` and `/api*` natively on `photos.ctsmith.org`. The project's `*.pages.dev` address and its branch previews serve the same admin and API, and the code has no login check of its own, so **they need an Access policy too** on every instance.
 - **ASSETS_BUCKET** (public) serves only finished web variants + originals explicitly marked downloadable. **ORIGINALS_BUCKET** (private, no public domain) holds all originals.
 - **Scoped GitHub token** for the admin's metadata commits — limited to this repo.
-- **All metadata stripped** from published files by default (no GPS leaks).
+- **All metadata stripped** from the published sizes (no GPS leaks). Exception: a photo marked downloadable publishes its untouched original, location included; the admin warns before doing it.
 - RAW originals never enter the pipeline; they stay on the personal backup drive.
 
 ---
@@ -372,6 +372,7 @@ During local `wrangler pages dev`, logs print to the terminal.
 ## Current state (last updated: 2026-12-27)
 
 ### v0.5.1 — CURRENT
+- Fix: a hidden series' photo no longer shows as the homepage hero (its link would 404). On a phone, opening a photo starts at its top and going back returns to the same place in the series. `photoOrder` ignores repeated ids. Allowing downloads now asks first, because the original keeps its location data and is public at once.
 - Docs: checked against the code after v0.4.3 to v0.5.0. RUNBOOK.md is marked as finished history, and the "Phase 0 open" notes are gone.
 - Pool photo pages open for anyone with the link again (v0.5.0 removed them on the next pool change), but stay out of the sitemap, RSS and search engines: `[[cascade]]` for `/projects/_pool/**` in `site/hugo.toml` plus a `noindex` tag in `head.html`. Instances must copy that cascade into their own `hugo.toml`.
 

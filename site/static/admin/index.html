@@ -271,6 +271,7 @@ const state = {
 };
 let route = { view: '', slug: null, id: null };
 let drawn = {};            // which screen is on the page now
+let sheetTop = 0;
 let deployWatch = null;
 const POOL = '_pool';
 const phone = window.matchMedia('(max-width: 899px)');
@@ -558,12 +559,19 @@ async function show() {
   if (!allowed(r.view)) r = { view: ['series', 'posts', 'pages'].find(on) || 'homepage', slug: null, id: null };
   // A computer always has a series open; a phone starts from the list.
   if (r.view === 'series' && !r.slug && !phone.matches && state.series[0]) r.slug = state.series[0].slug;
-  const same = drawn.view === r.view && drawn.slug === r.slug;
+  const same = drawn.view === r.view && drawn.slug === r.slug, wasOpen = Boolean(route.id);
   route = r;
   state.menu = false;
   if (!same) { state.reordering = false; if (r.view !== 'pool') { state.picked.clear(); state.poolTarget = null; } }
   drawNav();
-  if (same && r.view === 'series') { markSelected(); drawSide(); drawBar(); return; }
+  if (same && r.view === 'series') {
+    // On a phone the sheet and the photo share one scroller, so remember the place on the sheet.
+    const screen = $('screen');
+    if (phone.matches && r.id && !wasOpen) sheetTop = screen.scrollTop;
+    markSelected(); drawSide(); drawBar();
+    if (phone.matches) screen.scrollTop = r.id ? 0 : sheetTop;
+    return;
+  }
   drawn = { view: r.view, slug: r.slug };
   menuItems = null; // read again below, so an old copy is never edited
   draw();
@@ -676,7 +684,7 @@ screens.series = {
         <div class="phone">${btn('Details', 'details')}</div></div>
       ${progress(s.slug)}
       ${!photos ? loading : !photos.length && !up ? '<div class="empty">No photos yet. Add some to start this series.</div>'
-        : `<div class="sheet${state.reordering ? ' reordering' : ''}" id="sheet">${(up?.waiting || []).map((w) => `<div class="tile busy" style="--ar:1.5"><span class="pic"><img src="${esc(w.url)}" alt=""></span><span class="cap">${esc(w.text)}</span></div>`).join('')}${photos.map((p, i) => tile(p, 'select', { selected: p.id === route.id, tag: p.id === s.cover ? 'Cover' : '', n: i + 1 })).join('')}</div>`}`;
+        : `<div class="sheet${state.reordering ? ' reordering' : ''}" id="sheet">${(up?.waiting || []).map((w) => `<div class="tile busy" style="--ar:1.5"><span class="pic">${w.url ? `<img src="${esc(w.url)}" alt="">` : ''}</span><span class="cap">${esc(w.text)}</span></div>`).join('')}${photos.map((p, i) => tile(p, 'select', { selected: p.id === route.id, tag: p.id === s.cover ? 'Cover' : '', n: i + 1 })).join('')}</div>`}`;
   },
   list() {
     return `<div class="between"><h1>Series</h1>${btn('New series', 'new-series')}</div>
@@ -905,7 +913,7 @@ function galleryHome() {
   const posts = state.posts.filter((p) => !p.draft && !featured.some((f) => f.type === 'post' && f.slug === p.slug)).slice(0, 3);
   return `<div class="paper">
     <section><div class="between"><h2>Top photo</h2><div class="acts">${s.heroPhotoKey ? btn('Remove', 'clear-hero') : ''}${btn(s.heroPhotoKey ? 'Change photo' : 'Choose photo', 'change-hero')}</div></div>
-      ${s.heroPhotoKey ? `${thumb(hero, 'hero')}<p>${hero ? `${esc(hero.caption || '')} <span class="hint">From ${esc(seriesName(hs))}</span>` : 'This photo is missing. Choose another one.'}</p>` : '<p class="hint">None, so the page starts with what’s below.</p>'}</section>
+      ${s.heroPhotoKey ? `${thumb(hero, 'hero')}<p>${hero && seriesBy(hs)?.draft ? `${esc(seriesName(hs))} is hidden, so visitors don’t see this photo.` : hero ? `${esc(hero.caption || '')} <span class="hint">From ${esc(seriesName(hs))}</span>` : 'This photo is missing. Choose another one.'}</p>` : '<p class="hint">None, so the page starts with what’s below.</p>'}</section>
     <section><div class="between"><h2>Featured</h2>${btn('Add', 'add-featured')}</div>
       ${featured.length ? `<div class="trio">${featured.map(featuredItem).join('')}</div>` : '<p class="hint">Nothing featured, so this part doesn’t show.</p>'}</section>
     <section><h2>Series</h2>${shown.length ? `<div class="trio">${shown.map((x) => `<button type="button" class="plain" data-act="go" data-view="series" data-slug="${esc(x.slug)}">${thumb(x.coverPhoto)}<span class="name">${esc(x.title)}</span></button>`).join('')}</div>` : '<p class="hint">No series are shown on the site yet.</p>'}</section>
@@ -959,10 +967,10 @@ async function saveMenu(items) {
 }
 
 // ── Picking a photo, series or post ──────────────────────────────
-/** Opens a photo picker. `extra` adds fields under the photos; resolves { slug, photo, form } or null. */
-function pickPhoto({ title, action, pool = false, extra = '' }) {
+/** Opens a photo picker. `shown` leaves out hidden series; `extra` adds fields under the photos; resolves { slug, photo, form } or null. */
+function pickPhoto({ title, action, pool = false, shown = false, extra = '' }) {
   return new Promise((resolve) => {
-    const sources = [...(on('series') ? state.series.map((s) => ({ slug: s.slug, title: s.title })) : []), ...(pool && on('pool') ? [{ slug: POOL, title: 'Pool' }] : [])];
+    const sources = [...(on('series') ? state.series.filter((s) => !shown || !s.draft).map((s) => ({ slug: s.slug, title: s.title })) : []), ...(pool && on('pool') ? [{ slug: POOL, title: 'Pool' }] : [])];
     let slug = sources.some((s) => s.slug === route.slug) ? route.slug : sources[0]?.slug, photo = null, list = null;
     const d = document.createElement('dialog');
     d.innerHTML = `<div class="stack"><h2>${esc(title)}</h2><div class="chips"></div><div class="sheet"></div>${extra}
@@ -1022,7 +1030,7 @@ async function addFeatured() {
   if (!choice) return;
   let item;
   if (choice === 'photo') {
-    const got = await pickPhoto({ title: 'Feature a photo', action: 'Feature photo' });
+    const got = await pickPhoto({ title: 'Feature a photo', action: 'Feature photo', shown: true });
     if (!got) return;
     item = { type: 'photo', slug: got.slug, photoId: got.photo.id, label: '' };
     if (has(item)) return toast('That photo is already featured.');
@@ -1105,6 +1113,8 @@ const toggles = {
   },
   async downloadable(el, { slug, id }) {
     const value = el.checked;
+    // The original is untouched, so it can say where it was taken, and it's copied out at once.
+    if (value && !(await ask('Let visitors download the original?', 'The full-size file goes public right away, before you publish, with any location and camera details saved in it.', 'Allow download', { danger: false }))) return false;
     const ok = await save(`photos/${slug}`, () => api('PATCH', at('projects', slug, 'photos', id), { downloadable: value }), { ok: value ? 'Visitors can download the original.' : 'The original is private.' });
     const p = photoBy(slug, id);
     if (ok && p) { p.downloadable = value; markUnpublished(slug, p); }
@@ -1235,12 +1245,15 @@ async function upload(key, files) {
   if (!files.length) return toast('Those files aren’t photos.', true);
   if (state.uploads[key]) return toast('Wait for the photos you’re adding to finish.', true);
   const inPool = key === POOL;
-  const up = state.uploads[key] = { total: files.length, done: 0, waiting: inPool ? [] : files.map((f, i) => ({ url: URL.createObjectURL(f), text: i ? 'Waiting' : 'Uploading' })) };
+  const up = state.uploads[key] = { total: files.length, done: 0, waiting: inPool ? [] : files.map(() => ({ text: 'Waiting' })) };
   state.problems[key] = [];
   const paint = () => { if (route.view === (inPool ? 'pool' : 'series') && (inPool || route.slug === key) && !drag) drawMain(); };
   paint();
   const added = [];
   for (const file of files) {
+    // Preview only the photo on its way: phones run out of memory showing many originals.
+    const now = up.waiting[0];
+    if (now) { now.url = URL.createObjectURL(file); now.text = 'Uploading'; paint(); }
     try {
       const form = new FormData();
       form.append('photos', await resizeForUpload(file));
@@ -1249,18 +1262,19 @@ async function upload(key, files) {
       else {
         const fresh = res.uploaded.map((p) => ({ ...p, unpublished: ++stamp }));
         added.push(...fresh);
-        state.photos[key] = [...fresh, ...(state.photos[key] || [])];
+        // The list may have been read again since, with this photo already in it.
+        state.photos[key] = [...fresh, ...(state.photos[key] || []).filter((p) => !fresh.some((f) => f.id === p.id))];
       }
     } catch (e) { state.problems[key].push(`${file.name}: ${e.message}`); }
     up.done++;
     const w = up.waiting.shift();
     if (w) URL.revokeObjectURL(w.url);
-    if (up.waiting[0]) up.waiting[0].text = 'Uploading';
-    paint();
+    if (inPool || !up.waiting.length) paint();
   }
   delete state.uploads[key];
   if (added.length) await putFirst(key, added.map((p) => p.id));
-  if (inPool) { drawNav(); paint(); }
+  else paint();
+  if (inPool) drawNav();
   refreshChanges();
   if (!state.problems[key].length) toast(inPool ? `${plural(files.length, 'photo')} added to the pool.` : `${plural(added.length, 'photo')} added at the top.`);
 }
@@ -1414,7 +1428,7 @@ const actions = {
 
   // Homepage
   async 'change-hero'() {
-    const got = await pickPhoto({ title: 'Choose the top photo', action: 'Use photo' });
+    const got = await pickPhoto({ title: 'Choose the top photo', action: 'Use photo', shown: true });
     if (!got) return;
     await patchSettings(() => ({ heroPhotoKey: `${got.slug}/${got.photo.id}`, heroLink: `/projects/${got.slug}/` }), { ok: 'Top photo changed.' });
     if (route.view === 'homepage') drawMain();

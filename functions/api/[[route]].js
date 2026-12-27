@@ -866,7 +866,7 @@ export async function onRequest(ctx) {
         if (Array.isArray(body.photoOrder)) {
           const current = data.photos ?? [];
           const photoMap = Object.fromEntries(current.map(p => [p.id, p]));
-          const ordered = body.photoOrder.map(id => photoMap[id]).filter(Boolean);
+          const ordered = [...new Set(body.photoOrder)].map(id => photoMap[id]).filter(Boolean);
           write.photos = [...ordered, ...current.filter(p => !body.photoOrder.includes(p.id))];
         }
         return { write, result: write };
