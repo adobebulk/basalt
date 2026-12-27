@@ -127,7 +127,16 @@ export async function pendingCounts(bucket) {
     listLive(bucket, "_pending/files/"),
     listLive(bucket, "_pending/deletes/"),
   ]);
-  return { files: files.length, deletions: deletions.length };
+  const paths = (list, prefix, action) => list.map(({ key }) => ({ path: key.slice(prefix.length), action }));
+  return {
+    files: files.length,
+    deletions: deletions.length,
+    // Paths, so the admin can name what is unpublished instead of only counting it.
+    changes: [
+      ...paths(files, "_pending/files/", "write"),
+      ...paths(deletions, "_pending/deletes/", "delete"),
+    ],
+  };
 }
 
 /**

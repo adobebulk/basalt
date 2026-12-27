@@ -26,7 +26,7 @@ You (phone / laptop, anywhere)
         1. Resize via Cloudflare's image-transform binding (AVIF + JPEG, strip all metadata)
         2. PUT variants → ASSETS_BUCKET (public R2); original → ORIGINALS_BUCKET (private R2)
         3. Commit series metadata (TEXT ONLY) → GitHub
-        4. Ping Cloudflare Pages deploy hook   ← the "Rebuild" button
+        4. Ping Cloudflare Pages deploy hook   ← the "Publish changes" button
 
 GitHub repo (Hugo source + per-series manifest, NO binaries)
   → Cloudflare Pages build (fast — no image processing)
@@ -77,10 +77,10 @@ This is not optional clean-up. A commit that skips any of these is incomplete. C
 | Asset serving | Pages Function `/assets/*` | Streams from R2; edge-cached immutably. |
 | Asset storage | Cloudflare R2 | Two buckets: `ASSETS_BUCKET` (public variants + public originals) + `ORIGINALS_BUCKET` (all originals, private). No egress fees. |
 | Image processing | Cloudflare Transform via Workers | `fetch(url, { cf: { image: {...} } })` — 600/1200/2400px AVIF + JPEG; strips all metadata. Source URL must use R2 custom domain (`r2.photos.ctsmith.org`) — cf.image is not applied on same-zone Worker→Worker subrequests. |
-| Admin backend | Pages Functions (`/api/*`) | Serverless. Existing monospace admin UI kept; backend rewritten to talk to R2 + GitHub. |
-| Admin UI | Static HTML at `/admin` | `site/static/admin/index.html` — served by Pages, gated by Access. |
+| Admin backend | Pages Functions (`/api/*`) | Serverless. Talks to R2 + GitHub. |
+| Admin UI | Static HTML at `/admin` | One self-contained file, vanilla JS (see "Admin UI notes"). `site/static/admin/index.html` — served by Pages, gated by Access. |
 | Auth | Cloudflare Access | Gates `/admin*` and `/api*` on `photos.ctsmith.org`. |
-| Deploy trigger | Cloudflare Pages deploy hook | The admin "Rebuild" button POSTs to `DEPLOY_HOOK_URL`. The rebuild bar polls `GET /api/deploy-status` when `CF_ACCOUNT_ID` + `CF_API_TOKEN` (Pages Read) are set. |
+| Deploy trigger | Cloudflare Pages deploy hook | The admin "Publish changes" button calls `POST /api/rebuild`, which POSTs to `DEPLOY_HOOK_URL`. The admin then polls `GET /api/deploy-status` when `CF_ACCOUNT_ID` + `CF_API_TOKEN` (Pages Read) are set. |
 
 ---
 
@@ -158,7 +158,7 @@ Publishing photos happens through the **admin UI** (at `photos.ctsmith.org/admin
 
 ## Versioning
 
-Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.4.4**
+Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.5.0**
 
 ---
 
@@ -186,12 +186,14 @@ photos:
     body: |                  # optional long-form markdown; shown on per-photo permalink
       The light at 2am was unlike anything I'd seen.
     downloadable: true       # per-photo override of downloadsDefault
-    rev: 1                   # set by Re-process; public variant URLs get ?v=<rev>
+    rev: 1                   # set by "Remake this photo" (rebake); public variant URLs get ?v=<rev>
 seriesPosts:               # optional list of posts attached to this series
   - slug: "my-trip-report"
     label: ""              # optional display override; falls back to post title
 ---
 ```
+
+`cascade: { draft: true }` is added and removed by the API along with `draft: true`, so a hidden series hides its photo pages too.
 
 Photo order = array order (reorder freely without renaming; permalinks key off the fixed `id`).
 
@@ -204,7 +206,7 @@ iceland-2025/001/1200.avif  1200.jpg   # mid / mobile lightbox + OG preview (use
 iceland-2025/001/600.avif   600.jpg    # grid thumbnail
 ```
 
-**On upload** the admin: resizes to 600/1200/2400px AVIF + JPEG via Transform via Workers (source = a one-off `_transform/<uuid>.jpg` object read through the R2 custom domain, deleted after the bake — the original is never put at its public download key unless the photo is downloadable); strips all metadata (privacy-first — protects GPS, also drops camera EXIF); PUTs variants to ASSETS_BUCKET and original to ORIGINALS_BUCKET; leaves the public original in ASSETS_BUCKET only when the series default allows downloads; stages the updated manifest to `_pending/` in ORIGINALS_BUCKET **after each photo** (a later failure in the same request cannot orphan already-baked objects). Failed bakes delete any objects written for that `slug/id` so a retry is clean. Changes reach GitHub only when the admin "Rebuild" button is pressed (`POST /api/rebuild` → `flushStaging` → one commit → deploy hook).
+**On upload** the admin: resizes to 600/1200/2400px AVIF + JPEG via Transform via Workers (source = a one-off `_transform/<uuid>.jpg` object read through the R2 custom domain, deleted after the bake — the original is never put at its public download key unless the photo is downloadable); strips all metadata (privacy-first — protects GPS, also drops camera EXIF); PUTs variants to ASSETS_BUCKET and original to ORIGINALS_BUCKET; leaves the public original in ASSETS_BUCKET only when the series default allows downloads; stages the updated manifest to `_pending/` in ORIGINALS_BUCKET **after each photo** (a later failure in the same request cannot orphan already-baked objects). Failed bakes delete any objects written for that `slug/id` so a retry is clean. Changes reach GitHub only when "Publish changes" is pressed in the admin (`POST /api/rebuild` → `flushStaging` → one commit → deploy hook).
 
 **Downloadable originals:** the original lives in ORIGINALS_BUCKET. Marking a photo `downloadable` copies it into ASSETS_BUCKET; un-marking deletes the public copy and purges the CDN cache. New photos inherit `downloadsDefault` unless explicitly overridden. No Worker sits in the download path — the original is a plain CDN object once public.
 
@@ -256,13 +258,13 @@ featured: []          # ordered list of { type: "series"|"post"|"photo", slug, l
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/projects` | List all series (from manifests) |
+| GET | `/api/projects` | List all series (from manifests), each with `coverPhoto` and `preview` (first 6 photos) for thumbnails |
 | POST | `/api/projects` | Create series `{ title, description }` |
 | GET | `/api/projects/:slug/photos` | List photos in a series |
 | POST | `/api/projects/:slug/photos` | Upload photos → resize → R2 → manifest |
 | PATCH | `/api/projects/:slug/photos/:id` | Edit `{ caption, body, downloadable }`, reorder |
 | DELETE | `/api/projects/:slug/photos/:id` | Delete a photo (all R2 objects + manifest entry) |
-| POST | `/api/projects/:slug/photos/:id/rebake` | Regenerate variants from the private original (admin "↻ Re-process"); never deletes the original |
+| POST | `/api/projects/:slug/photos/:id/rebake` | Regenerate variants from the private original (admin "Remake this photo"); never deletes the original |
 | PATCH | `/api/projects/:slug` | Update metadata `{ title, description, cover, draft, downloadsDefault }` |
 | POST | `/api/projects/:slug/publish` | Publish/unpublish `{ draft: bool }` |
 | POST | `/api/rebuild` | Flush staged changes → GitHub commit + ping Pages deploy hook |
@@ -285,7 +287,7 @@ featured: []          # ordered list of { type: "series"|"post"|"photo", slug, l
 | PATCH | `/api/pages/:slug` | Update page |
 | DELETE | `/api/pages/:slug` | Delete page (also strips it from `settings.nav`) |
 | POST | `/api/pages/:slug/publish` | Toggle `{ draft }` |
-| GET | `/api/staging` | Returns `{ files, deletions }` counts of `_pending/` entries; admin rebuild bar uses this on load |
+| GET | `/api/staging` | Pending `_pending/` entries `{ files, deletions, changes: [{ path, action: "write"\|"delete" }] }`; the admin lists these as unpublished changes |
 | POST | `/api/pool` | Drop raw photos instantly `multipart/form-data photos[]` → ORIGINALS_BUCKET `_pool/raw/<pid>/` — no resize |
 | GET | `/api/pool` | List pool `{ raw: [...], processed: [...] }` — raw from R2 list, processed from pool manifest |
 | POST | `/api/pool/process` | Process raw → variants via Transform via Workers → ASSETS_BUCKET `_pool/<id>/`; accepts `{ limit }` (default 6); returns `{ processed, remaining }` |
@@ -300,7 +302,7 @@ All routes implemented in `functions/api/[[route]].js`. Write routes stage to `_
 ## Hugo template notes
 
 - **No build-time image processing.** Templates read the `photos` manifest and emit `srcset` URLs at `{{ .Site.Params.assetsBaseURL }}/<key>/<size>.<fmt>` → `/assets/...` — they do not use `.Resources`, `.Fill`, or `.Resize`.
-- **Build variant URLs with `partials/asset-url.html`** (`partial "asset-url.html" (dict "photo" $p "file" "600.jpg")`, optional `"key"`). It appends `?v=<rev>` after a Re-process, because variants are rewritten in place and `/assets` is cached immutable. Pass an empty `dict` rather than nil when there may be no photo.
+- **Build variant URLs with `partials/asset-url.html`** (`partial "asset-url.html" (dict "photo" $p "file" "600.jpg")`, optional `"key"`). It appends `?v=<rev>` after a rebake, because variants are rewritten in place and `/assets` is cached immutable. Pass an empty `dict` rather than nil when there may be no photo.
 - **og:image / twitter:image** must be absolute. `og.html` uses `absURL` on the root-relative asset path to produce `https://photos.ctsmith.org/assets/<key>/1200.jpg`. (Always JPEG, never AVIF — unfurlers don't render AVIF.)
 - **Homepage** (`index.html`): 4 sections — hero, featured row, series grid, recent posts strip.
   - Hero: full page width at 16:9, capped at `80vh` tall; the photo is center-cropped to fit. `heroPhotoKey` is split on `/` to get `<series-slug>/<photo-id>`; series page is looked up via `site.GetPage` to find the photo's caption; clicking the hero goes to `/projects/<slug>/<id>/` (always derived, never from `heroLink`); caption renders as a gradient overlay if present.
@@ -310,6 +312,19 @@ All routes implemented in `functions/api/[[route]].js`. Write routes stage to `_
 - **Posts list** (`posts/list.html`): `/posts/` — published posts with title, date, excerpt.
 - **Post page** (`posts/single.html`): full-width readable layout, `{{ .Content }}` rendered by Hugo.
 - Run Hugo as `hugo --source site` from repo root.
+
+---
+
+## Admin UI notes
+
+- `admin/public/index.html` is the source; `site/static/admin/index.html` is an identical copy. No build step, no dependencies beyond the Schibsted Grotesk web font.
+- Screens (`screens` object, addressed by hash such as `#/series/<slug>/<photo id>`): Series, Pool, Posts, Pages, Homepage. `site/data/basalt.yaml` decides which exist. From 900px wide there are three panes (list, sheet of photos, details); below that, one screen at a time with bottom tabs.
+- **Blue means "in progress":** the selected photo, and anything visitors can't see yet. Photo captions turn blue for edits made since the page was loaded; the publish box always lists everything pending. Don't use it for decoration.
+- Fields with `data-save` save themselves when left (`saveField`); checkboxes with `data-toggle` save on change and flip back if the save fails. Posts, pages and the splash editor have a Save button, and `state.dirty` guards against leaving with unsaved words.
+- Writes go through `queue(key, job)`, one at a time per key. Anything that can touch `settings.yaml` (including deletes, which clean up references) uses the `settings` key because settings are read-modify-write.
+- The API appends uploads to the end of a series; the admin then moves them to the top with `photoOrder` (`putFirst`).
+- Requests overlap. Capture what a save is for before awaiting, check the screen is still the same before touching it, address list items by name and not position, and use `loadPhotos` (which waits behind pending writes).
+- Escape everything interpolated into HTML with `esc()`.
 
 ---
 
@@ -325,7 +340,7 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ## Security model
 
-- **Cloudflare Access** gates `/admin*` and `/api*` natively on `photos.ctsmith.org`. Because these are Pages Functions, there's no separately-addressable origin to bypass.
+- **Cloudflare Access** gates `/admin*` and `/api*` natively on `photos.ctsmith.org`. The project's `*.pages.dev` address and its branch previews serve the same admin and API, and the code has no login check of its own, so **they need an Access policy too** on every instance.
 - **ASSETS_BUCKET** (public) serves only finished web variants + originals explicitly marked downloadable. **ORIGINALS_BUCKET** (private, no public domain) holds all originals.
 - **Scoped GitHub token** for the admin's metadata commits — limited to this repo.
 - **All metadata stripped** from published files by default (no GPS leaks).
@@ -350,7 +365,6 @@ During local `wrangler pages dev`, logs print to the terminal.
 ## Known issues / TODO
 
 - [ ] Phase 0: wire Cloudflare/GitHub account bindings for production (see RUNBOOK.md).
-- [ ] Admin UI: drag-to-reorder photos (currently up/down arrows; pointer drag would be smoother).
 - [ ] Two `POST /api/pool/process` calls running at once can each bake the same raw drop (a duplicate pool photo, never a wrong one). Claim raw objects before baking if a scheduler ever runs alongside the admin.
 - [ ] Manifest compare-and-swap relies on R2 conditional puts (`If-Match` / `If-None-Match: *`), verified in wrangler's local R2 only — confirm once against production R2.
 
@@ -358,7 +372,14 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ## Current state (last updated: 2026-12-27)
 
-### v0.4.4 — CURRENT
+### v0.5.0 — CURRENT
+- Redesigned admin. Photos sit uncropped on a sheet with their details beside them (full screen on a phone); drag to reorder; Return in a caption moves to the next photo; "Publish changes" replaces "Rebuild" and names what is unpublished; the Homepage screen replaces Settings and holds the top photo, featured items, splash words and menu.
+- `GET /api/staging` also returns `changes` (path + write/delete); `GET /api/projects` also returns `coverPhoto` and `preview` and `downloadsDefault`. Existing fields are unchanged.
+- New uploads and photos moved from the pool now go to the top of a series instead of the end.
+- Fix: photo pages of hidden series and of the pool were still built and listed in the sitemap. Manifests now carry `cascade: { draft: true }` whenever `draft` is true (`withDraftCascade`). A manifest that is already hidden gets it on its next write.
+- Docs: corrected the security model, which said there was no other address to reach the admin by.
+
+### v0.4.4
 - Fix: the homepage hero sat against the left edge with a blank strip on its right whenever the window was wide enough for the `80vh` height cap to apply. The cap was also shrinking the width through `aspect-ratio`; the hero section now sets `width:100%`, so it always spans the page and the photo is cropped evenly around its center.
 
 ### v0.4.3

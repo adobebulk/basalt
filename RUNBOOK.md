@@ -84,7 +84,8 @@ enter it as a binding/secret in step 6.
 7. **Set up Cloudflare Access** (Zero Trust → Access → Applications): a **self-hosted application**
    on `photos.ctsmith.org` covering paths `/admin*` and `/api*`, with a policy that allows your
    email. Leave `/` and `/assets/*` public. **Do this before Phase 2 ships**, so the admin is never
-   open to the internet.
+   open to the internet. Cover `<project>.pages.dev` and `*.<project>.pages.dev` the same way: they serve
+   the same admin and API.
 
 8. **Re-deploy** so the Functions pick up the new bindings (push any commit, or hit the deploy hook).
 
@@ -151,7 +152,7 @@ upload end-to-end, then commit. Do NOT commit any secrets or photos.
 - **No Hugo build-time image processing** (`.Resources` / `.Fill` / `.Resize`).
 - **Don't run Cowork and Claude Code git operations at the same time** — `.git/index.lock` clash.
   Let Claude Code own commits.
-- Keep the **monospace admin UI** and the gallery theme as-is.
+- Keep the gallery theme as-is.
 - The `iceland-2025` series is a **build fixture** with placeholder R2 keys; it's expected to show
   broken images until real photos are uploaded through the admin. Remove it whenever you like.
 - Decisions are settled (single host, Worker compute, AVIF+JPEG, strip-all metadata, copy-to-public

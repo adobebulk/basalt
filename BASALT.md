@@ -4,7 +4,7 @@ Basalt is a generic Hugo CMS built on the static-photos infrastructure.
 It supports multiple content types out of the box and is designed to be
 the CMS backbone for any Hugo-based site.
 
-**Version:** 0.4.4  
+**Version:** 0.5.0  
 **Repo:** https://github.com/adobebulk/basalt  
 
 Basalt is the **engine**. A live site is an **instance**: its own GitHub repo,
@@ -93,7 +93,7 @@ are included in the CSS build. Do not fork `functions/` or `admin/` in the insta
 
 1. New GitHub repo. Copy this engine (or add it as a submodule) and replace
    `wrangler.toml` name, `GITHUB_REPO`, `PUBLIC_ORIGIN`, and R2 bucket names.
-2. Own Pages project, R2 pair, deploy-hook **secret**, Access app. Do not reuse
+2. Own Pages project, R2 pair, deploy-hook **secret**, Access app (covering the custom domain, `<project>.pages.dev` and `*.<project>.pages.dev`). Do not reuse
    photos or ctsmith.org bindings.
 3. Copy `examples/blog/basalt.yaml` → `site/data/basalt.yaml` (or edit in place).
 4. Overlay templates if the default posts homepage is not enough.
@@ -116,7 +116,7 @@ are included in the CSS build. Do not fork `functions/` or `admin/` in the insta
 
 Source of truth is `package.json`. Keep `wrangler.toml [vars] PACKAGE_VERSION` in sync.
 Minor bump for new content types or features; patch for fixes.
-Current: **0.4.4**
+Current: **0.5.0**
 
 This repo is the CMS source of truth. Live sites (`static-photos`, `ctsmith-org`,
 future blog) consume it; they are not upstream.

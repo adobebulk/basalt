@@ -20,6 +20,18 @@ export function serializeFrontMatter(data, body = "") {
   return `---\n${yaml.dump(data, { lineWidth: -1 }).trimEnd()}\n---\n\n${body}`;
 }
 
+/**
+ * Hide a draft series' photo pages along with it. Hugo applies `draft` only to the
+ * page that has it, so without the cascade every <id>.md is still built and listed
+ * in the sitemap.
+ */
+export function withDraftCascade(data) {
+  const { draft: _, ...rest } = data.cascade ?? {};
+  const cascade = data.draft === true ? { ...rest, draft: true } : rest;
+  const { cascade: __, ...front } = data;
+  return Object.keys(cascade).length ? { ...front, cascade } : front;
+}
+
 /** Build a minimal series _index.md for a brand-new series. */
 export function newSeriesDoc({ title, description, slug }) {
   const data = {
@@ -31,7 +43,7 @@ export function newSeriesDoc({ title, description, slug }) {
     downloadsDefault: false,
     photos: [],
   };
-  return serializeFrontMatter(data);
+  return serializeFrontMatter(withDraftCascade(data));
 }
 
 /** Build a minimal per-photo stub <id>.md. */
