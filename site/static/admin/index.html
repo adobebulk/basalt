@@ -751,7 +751,7 @@ screens.pool = {
   load: () => Promise.all([loadPool(), state.loaded.series ? null : loadSeries()]),
   main() {
     const { raw, processed } = state.pool;
-    return `<div class="head"><div><h1>Pool</h1><p>Photos you’ve uploaded but not put in a series. Visitors can’t see them.</p></div>
+    return `<div class="head"><div><h1>Pool</h1><p>Photos you’ve uploaded but not put in a series. They aren’t listed on the site or in search engines, but anyone with a photo’s link can open it.</p></div>
         <div class="acts">${raw.length ? btn(state.processing || `Prepare ${plural(raw.length, 'photo')}`, 'process', { off: Boolean(state.processing) }) : ''}${btn('Add to pool', 'choose', { cls: 'ink' })}</div></div>
       ${progress(POOL)}
       ${!state.loaded.pool ? loading : !raw.length && !processed.length ? '<div class="empty">The pool is empty. Add photos here to sort later.</div>' : ''}

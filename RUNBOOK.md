@@ -1,5 +1,12 @@
 # RUNBOOK — finishing the static-photos migration
 
+> **Status, Dec 2026: this migration is finished and the site is live.** Kept as the record of the account
+> setup. Parts are out of date: the phase table and Phase 2 prompt are history, the `IMAGES` binding was never
+> used (images are resized with `cf.image` fetches), and `DEPLOYMENT-PLAN.md` was deleted. For current
+> behaviour read `CLAUDE.md`, and to set up a new site follow `README.md`.
+
+---
+
 Operator guide for completing the decoupled rebuild. Written 2026-05-22.
 **A new session should read this file, then `CLAUDE.md`, then `DEPLOYMENT-PLAN.md`.**
 This runbook is for *driving the human through the account setup and the final wiring* —
@@ -46,7 +53,7 @@ on the **Pages project → Settings → Functions → Bindings & Variables**.
 | `IMAGES` | Images (transform) binding | Cloudflare resize binding used in the upload pipeline |
 | `GITHUB_TOKEN` | Secret | Fine-grained PAT, scoped to this repo, Contents: read/write |
 | `GITHUB_REPO` | Plain var | `adobebulk/basalt` |
-| `DEPLOY_HOOK_URL` | Secret | Cloudflare Pages deploy-hook URL (the admin "Rebuild" target). **Secret only** — do not put it in `wrangler.toml [vars]`. |
+| `DEPLOY_HOOK_URL` | Secret | Cloudflare Pages deploy-hook URL (what "Publish changes" in the admin calls). **Secret only** — do not put it in `wrangler.toml [vars]`. |
 | `PUBLIC_ORIGIN` | Plain var | Public site origin for CDN purge URLs |
 | `CF_ACCOUNT_ID` | Plain var | (optional) account ID for admin build-status |
 | `CF_API_TOKEN` | Secret | (optional) Cache Purge and/or Cloudflare Pages Read |

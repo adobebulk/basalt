@@ -9,6 +9,9 @@
 <title>{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} — {{ .Site.Title }}{{ end }}</title>
 {{- end }}
 <meta name="description" content="{{ with .Params.description }}{{ . }}{{ else }}{{ $s.description | default .Site.Params.description }}{{ end }}">
+{{- if .Params.noindex }}
+<meta name="robots" content="noindex, nofollow, noimageindex">
+{{- end }}
 {{ partial "og.html" . }}
 <link rel="stylesheet" href="{{ "css/style.css" | relURL }}">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/photoswipe@5/dist/photoswipe.css">

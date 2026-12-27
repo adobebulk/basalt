@@ -416,7 +416,7 @@ await call("PATCH", ["projects", s9.slug], { json: { draft: true } });
 check("hiding it again hides them again", await isHidden());
 await call("POST", ["pool"], { files: [["p.jpg", jpeg(100, 100, "P")]] });
 await call("POST", ["pool", "process"], { json: { limit: 1 } });
-check("pool photo pages are hidden", /cascade:\n  draft: true/.test(await manifest("_pool")));
+check("pool photo pages stay open by link", !/cascade:/.test(await manifest("_pool")));
 
 out(`\n${failures ? failures + " FAILED" : "ALL PASSED"}`);
 process.exit(failures ? 1 : 0);

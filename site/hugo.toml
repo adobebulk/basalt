@@ -21,5 +21,16 @@ theme = "basalt"
 [build]
   writeStats = true
 
+# Pool photos have their own pages for anyone given the link, but they stay out of
+# the sitemap, feeds and lists, and head.html asks search engines not to index them.
+[[cascade]]
+  [cascade.build]
+    list   = "never"
+    render = "always"
+  [cascade.params]
+    noindex = true
+  [cascade.target]
+    path = "/projects/_pool/**"
+
 # NOTE: no [imaging] block anymore — Hugo no longer processes images at build.
 # Variants are pre-baked into R2 by the admin (600/1200/2400 px, AVIF + JPEG).

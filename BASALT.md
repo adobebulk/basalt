@@ -4,7 +4,7 @@ Basalt is a generic Hugo CMS built on the static-photos infrastructure.
 It supports multiple content types out of the box and is designed to be
 the CMS backbone for any Hugo-based site.
 
-**Version:** 0.5.0  
+**Version:** 0.5.1  
 **Repo:** https://github.com/adobebulk/basalt  
 
 Basalt is the **engine**. A live site is an **instance**: its own GitHub repo,
@@ -45,7 +45,7 @@ without removing or renaming existing ones (backward compatibility with static-p
 | Type | API routes | Hugo content path | Notes |
 |---|---|---|---|
 | Photo series | `/api/projects/*` | `site/content/projects/` | Full image pipeline (resize, R2, AVIF/JPEG) |
-| Photo pool | `/api/pool/*` | `site/content/projects/_pool/` | Bulk drop + process; never published. Requires series. |
+| Photo pool | `/api/pool/*` | `site/content/projects/_pool/` | Bulk drop + process. Not listed on the site or in search engines, but each published pool photo's page opens by link. Requires series. |
 | Text posts | `/api/posts/*` | `site/content/posts/` | Pure markdown, no images required |
 | Pages | `/api/pages/*` | `site/content/pages/` | Subpages at `/:slug/`. Admin Pages tab. |
 
@@ -96,6 +96,7 @@ are included in the CSS build. Do not fork `functions/` or `admin/` in the insta
 2. Own Pages project, R2 pair, deploy-hook **secret**, Access app (covering the custom domain, `<project>.pages.dev` and `*.<project>.pages.dev`). Do not reuse
    photos or ctsmith.org bindings.
 3. Copy `examples/blog/basalt.yaml` → `site/data/basalt.yaml` (or edit in place).
+   Keep the `[[cascade]]` for `/projects/_pool/**` in `site/hugo.toml` if the site uses the pool.
 4. Overlay templates if the default posts homepage is not enough.
 5. When Basalt gains a feature, PR the engine bump on the instance — do not
    edit kernel files in the instance.
@@ -116,7 +117,7 @@ are included in the CSS build. Do not fork `functions/` or `admin/` in the insta
 
 Source of truth is `package.json`. Keep `wrangler.toml [vars] PACKAGE_VERSION` in sync.
 Minor bump for new content types or features; patch for fixes.
-Current: **0.5.0**
+Current: **0.5.1**
 
 This repo is the CMS source of truth. Live sites (`static-photos`, `ctsmith-org`,
 future blog) consume it; they are not upstream.

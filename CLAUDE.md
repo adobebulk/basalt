@@ -158,7 +158,7 @@ Publishing photos happens through the **admin UI** (at `photos.ctsmith.org/admin
 
 ## Versioning
 
-Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.5.0**
+Source of truth is `package.json`. When bumping the version, update `package.json` **and** `wrangler.toml [vars] PACKAGE_VERSION` together. `site/data/version.yaml` is generated at build time by `scripts/write-version.js` — do not commit it (it is gitignored). Current version: **0.5.1**
 
 ---
 
@@ -193,7 +193,7 @@ seriesPosts:               # optional list of posts attached to this series
 ---
 ```
 
-`cascade: { draft: true }` is added and removed by the API along with `draft: true`, so a hidden series hides its photo pages too.
+`cascade: { draft: true }` is added and removed by the API along with `draft: true`, so a hidden series hides its photo pages too (not the pool, see below).
 
 Photo order = array order (reorder freely without renaming; permalinks key off the fixed `id`).
 
@@ -229,7 +229,7 @@ Staging helpers in `functions/_lib/staging.js`: `getStagedPostSlugs`, `isStagedP
 
 ### Photo pool (`POOL_SLUG = "_pool"`)
 
-A permanent, never-published special series that acts as a staging area for bulk photo drops. Not visible in the public site (always `draft: true`) and excluded from the Series list in the admin.
+A permanent, never-published special series that acts as a staging area for bulk photo drops. Not listed on the public site (always `draft: true`) and excluded from the Series list in the admin. **Each published pool photo keeps its own page** (`/projects/_pool/<id>/`) for anyone given the link: the `[[cascade]]` in `site/hugo.toml` keeps those pages out of the sitemap, feeds and lists, and `head.html` adds a `noindex` robots tag. The ids are sequential, so a page can be guessed; don't treat the pool as private.
 
 **Two storage phases:**
 
@@ -238,7 +238,7 @@ A permanent, never-published special series that acts as a staging area for bulk
 
 **Move** preflights all variants/original, copies them to the target series key prefix, stages both manifests, then deletes pool objects. No re-processing. Manifests are staged per photo before source deletion so a mid-batch timeout cannot drop a photo from both series and pool.
 
-**Background processing:** `POST /api/pool/process` is the single endpoint for both the "Process pool" button and any external scheduler. It processes up to `limit` (default 6) raw photos per call and returns `{ processed, remaining }`. The pool manifest is staged after each successful bake, *then* the raw object is deleted. The admin loops until `remaining === 0`.
+**Background processing:** `POST /api/pool/process` is the single endpoint for both the admin's "Prepare photos" button and any external scheduler. It processes up to `limit` (default 6) raw photos per call and returns `{ processed, remaining }`. The pool manifest is staged after each successful bake, *then* the raw object is deleted. The admin loops until `remaining === 0`.
 
 ### Site settings (`site/data/settings.yaml`)
 
@@ -364,7 +364,6 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ## Known issues / TODO
 
-- [ ] Phase 0: wire Cloudflare/GitHub account bindings for production (see RUNBOOK.md).
 - [ ] Two `POST /api/pool/process` calls running at once can each bake the same raw drop (a duplicate pool photo, never a wrong one). Claim raw objects before baking if a scheduler ever runs alongside the admin.
 - [ ] Manifest compare-and-swap relies on R2 conditional puts (`If-Match` / `If-None-Match: *`), verified in wrangler's local R2 only — confirm once against production R2.
 
@@ -372,7 +371,11 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ## Current state (last updated: 2026-12-27)
 
-### v0.5.0 — CURRENT
+### v0.5.1 — CURRENT
+- Docs: checked against the code after v0.4.3 to v0.5.0. RUNBOOK.md is marked as finished history, and the "Phase 0 open" notes are gone.
+- Pool photo pages open for anyone with the link again (v0.5.0 removed them on the next pool change), but stay out of the sitemap, RSS and search engines: `[[cascade]]` for `/projects/_pool/**` in `site/hugo.toml` plus a `noindex` tag in `head.html`. Instances must copy that cascade into their own `hugo.toml`.
+
+### v0.5.0
 - Redesigned admin. Photos sit uncropped on a sheet with their details beside them (full screen on a phone); drag to reorder; Return in a caption moves to the next photo; "Publish changes" replaces "Rebuild" and names what is unpublished; the Homepage screen replaces Settings and holds the top photo, featured items, splash words and menu.
 - `GET /api/staging` also returns `changes` (path + write/delete); `GET /api/projects` also returns `coverPhoto` and `preview` and `downloadsDefault`. Existing fields are unchanged.
 - New uploads and photos moved from the pool now go to the top of a series instead of the end.
@@ -450,9 +453,6 @@ During local `wrangler pages dev`, logs print to the terminal.
 - Semantic versioning (package.json → wrangler.toml → site/data/version.yaml); footer version display
 - Photo body text; text posts content type; homepage hero + featured row + recent posts strip
 - Admin: batch upload, client-side pre-compression, full CRUD, posts tab, settings panel, photo reorder
-
-### Phase 0 — OPEN (account setup)
-Create ASSETS_BUCKET and ORIGINALS_BUCKET R2 buckets; configure R2 custom domain; configure Pages deploy hook; create Cloudflare Access application gating `/admin*` and `/api*`; create scoped GitHub token; wire all bindings/secrets into the Pages project. See **RUNBOOK.md**.
 
 ### Retired
 Mac-Mini hosting stack (Caddy, cloudflared tunnel, launchd, sauron account), Express admin server (`admin/server.js`), `DEPLOYMENT-PLAN.md`, Mac setup scripts — all deleted. Detail preserved in git history.
