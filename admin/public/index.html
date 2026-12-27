@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* Blue is reserved for work in progress: what is selected, and what visitors can't see yet. */
+/* Blue is for what visitors can't see yet, and for the control in use. The selected photo gets a plain dark outline. */
 :root {
   --sheet: #d5d8d9;   /* neutral grey the photos sit on */
   --rail: #e9ebeb;
@@ -124,10 +124,7 @@ button:disabled { opacity: .4; cursor: default; }
 .tile.unpublished .cap { color: var(--blue); }
 .tile .tag { position: absolute; left: 0; bottom: 0; padding: 3px 8px; background: var(--panel); font-size: 13px; font-weight: 600; }
 .tile.unpublished .tag { color: var(--blue); }
-.tile .loop { display: none; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-linecap: round; }
-.tile[aria-pressed=true] .loop { display: block; }
-.loop path { vector-effect: non-scaling-stroke; stroke: #fff; stroke-width: 9; }
-.loop path + path { stroke: var(--blue); stroke-width: 5; }
+.tile[aria-pressed=true] .pic { outline: 2px solid var(--ink); outline-offset: 3px; }
 .tile.busy img { opacity: .35; }
 .tile.dragging { opacity: .35; }
 .tile.before .pic::before, .tile.after .pic::before { content: ""; position: absolute; top: 0; bottom: 0; width: 5px; background: var(--blue); }
@@ -231,10 +228,6 @@ dialog .sheet .cap { display: none; }
 }
 @media (min-width: 900px) {
   #screen { flex: 1 1 0; min-width: 0; display: flex; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .tile .loop path { animation: draw .18s ease-out; }
-  @keyframes draw { from { opacity: 0; } }
 }
 </style>
 </head>
@@ -639,10 +632,9 @@ const back = (label, view, slug) => `<button type="button" class="back" data-act
 const loading = '<p class="hint">Loading</p>';
 
 // ── Photo tiles ──────────────────────────────────────────────────
-const LOOP = '<svg class="loop" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M12 9C34 2 80 1 94 9C102 30 100 74 94 92C72 101 26 100 6 93C-2 70 0 26 5 7C10 2 22 5 34 6"/><path d="M12 9C34 2 80 1 94 9C102 30 100 74 94 92C72 101 26 100 6 93C-2 70 0 26 5 7C10 2 22 5 34 6"/></svg>';
 function tile(p, act, { selected = false, tag = '', n = 0 } = {}) {
   return `<button type="button" class="tile${p.unpublished ? ' unpublished' : ''}" style="--ar:${ratio(p)}" data-act="${act}" data-id="${esc(p.id)}" aria-pressed="${selected}">
-    <span class="pic"><img src="${esc(assetSrc(p, '600.jpg'))}" alt="${esc(p.caption || `Photo ${n || p.id}, no caption`)}" loading="lazy" draggable="false">${tag ? `<span class="tag">${tag}</span>` : ''}${LOOP}</span>
+    <span class="pic"><img src="${esc(assetSrc(p, '600.jpg'))}" alt="${esc(p.caption || `Photo ${n || p.id}, no caption`)}" loading="lazy" draggable="false">${tag ? `<span class="tag">${tag}</span>` : ''}</span>
     <span class="cap">${esc(p.caption || '')}</span></button>`;
 }
 // Recorded sizes can be wrong or missing (rotated phone photos, old uploads); trust the picture itself.
