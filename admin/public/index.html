@@ -962,6 +962,9 @@ let navPagesCache = [];
 let editingNavIdx = -1;
 let panelSettings = {}; // cached per-panel settings (series detail)
 let sheetStack    = [];
+// Declared here, above Init: refreshStagingStatus() reads it during startup, and a
+// `let` further down the script would throw before its line has run.
+let deployWatch   = null; // interval id while a Pages build is being polled
 let siteConfig    = {
   contentTypes: { series: true, pool: true, posts: true, pages: false },
   homepage: 'gallery',
@@ -1221,17 +1224,7 @@ function renderDetail(p, photos, settings) {
       <button class="btn-danger" onclick="deleteSeries('${p.slug}')">Delete series</button>
     </div>
 
-    <!-- Photos -->
-    ${photos.length ? `
-      <div>
-        <div style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Photos</div>
-        <div class="photo-list" id="photo-list-${p.slug}">
-          ${photos.map((f, i) => photoCardHTML(p.slug, f, i, photos.length)).join('')}
-        </div>
-      </div>
-    ` : ''}
-
-    <!-- Upload -->
+    <!-- Upload: above the photo list so it stays reachable in long series -->
     <div class="upload-zone" id="drop-${p.slug}"
          onclick="document.getElementById('file-${p.slug}').click()"
          ondragover="dragOver(event,this)" ondragleave="dragLeave(this)" ondrop="dropFiles(event,'${p.slug}',this)">
@@ -1247,6 +1240,16 @@ function renderDetail(p, photos, settings) {
       <button class="btn-outline" onclick="openPoolPicker('${p.slug}')">Add from pool →</button>
       <span id="from-pool-count-${p.slug}" style="font-size:12px;color:var(--muted)"></span>
     </div>` : ''}
+
+    <!-- Photos -->
+    ${photos.length ? `
+      <div>
+        <div style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Photos</div>
+        <div class="photo-list" id="photo-list-${p.slug}">
+          ${photos.map((f, i) => photoCardHTML(p.slug, f, i, photos.length)).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     <!-- Metadata -->
     <div style="display:flex;flex-direction:column;gap:12px">
@@ -2258,8 +2261,6 @@ function setRebuildStatus(state, msg) {
   document.getElementById('rebuild-status').textContent = msg;
   document.getElementById('rebuild-label').textContent = msg;
 }
-
-let deployWatch = null;
 
 function stopDeployWatch() {
   if (deployWatch) { clearInterval(deployWatch); deployWatch = null; }
