@@ -446,7 +446,9 @@ async function updateManifest(env, slug, mutate, { init } = {}) {
 
     const { write, result } = mutate(data);
     if (!write) return result;
-    const stored = await env.stagingBucket.put(stagedKey, serializeFrontMatter(withDraftCascade(write), body ?? ""), {
+    // Pool photo pages stay open to anyone with the link (see site/hugo.toml); hidden series hide theirs.
+    const front = slug === POOL_SLUG ? write : withDraftCascade(write);
+    const stored = await env.stagingBucket.put(stagedKey, serializeFrontMatter(front, body ?? ""), {
       httpMetadata: { contentType: "text/plain; charset=utf-8" },
       onlyIf: new Headers(staged ? { "If-Match": staged.httpEtag } : { "If-None-Match": "*" }),
     });
@@ -864,7 +866,7 @@ export async function onRequest(ctx) {
         if (Array.isArray(body.photoOrder)) {
           const current = data.photos ?? [];
           const photoMap = Object.fromEntries(current.map(p => [p.id, p]));
-          const ordered = body.photoOrder.map(id => photoMap[id]).filter(Boolean);
+          const ordered = [...new Set(body.photoOrder)].map(id => photoMap[id]).filter(Boolean);
           write.photos = [...ordered, ...current.filter(p => !body.photoOrder.includes(p.id))];
         }
         return { write, result: write };

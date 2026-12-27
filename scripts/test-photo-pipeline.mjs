@@ -408,6 +408,9 @@ check("staging names the written manifest", has(`site/content/projects/${s9.slug
 check("staging names the deleted photo page", has(`site/content/projects/${s9.slug}/001.md`, "delete"), JSON.stringify(pend));
 check("staging counts match the list", pend.files + pend.deletions === pend.changes?.length);
 
+await call("POST", ["projects", s9.slug, "photos"], { files: [["c.jpg", jpeg(100, 100, "C")]] });
+await call("PATCH", ["projects", s9.slug], { json: { photoOrder: ["003", "002", "003"] } });
+check("an id sent twice in an order is kept once", (await call("GET", ["projects", s9.slug, "photos"])).body.map((p) => p.id).join() === "003,002");
 const isHidden = async () => /cascade:\n  draft: true/.test(await manifest(s9.slug));
 check("a hidden series hides its photo pages", await isHidden());
 await call("POST", ["projects", s9.slug, "publish"], { json: { draft: false } });
@@ -416,7 +419,7 @@ await call("PATCH", ["projects", s9.slug], { json: { draft: true } });
 check("hiding it again hides them again", await isHidden());
 await call("POST", ["pool"], { files: [["p.jpg", jpeg(100, 100, "P")]] });
 await call("POST", ["pool", "process"], { json: { limit: 1 } });
-check("pool photo pages are hidden", /cascade:\n  draft: true/.test(await manifest("_pool")));
+check("pool photo pages stay open by link", !/cascade:/.test(await manifest("_pool")));
 
 out(`\n${failures ? failures + " FAILED" : "ALL PASSED"}`);
 process.exit(failures ? 1 : 0);

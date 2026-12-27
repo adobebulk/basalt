@@ -69,6 +69,8 @@
       {{- end -}}
     {{- end -}}
     {{- $heroPermalink := printf "/projects/%s/%s/" $heroSeriesSlug $heroPhotoId -}}
+    {{/* No hero when its series is hidden or the photo is gone: its page isn't built, so the link would 404. */}}
+    {{- if and $heroSeries (not $heroSeries.Params.draft) $heroPhoto.key -}}
     {{/* width:100% is required: with an automatic width, max-height shrinks the width through aspect-ratio and the hero sits left on wide screens. */}}
     <section class="relative overflow-hidden" style="width:100%;aspect-ratio:16/9;max-height:80vh;">
       <a href="{{ $heroPermalink }}" style="position:absolute;inset:0;z-index:1;" aria-label="View photo"></a>
@@ -85,6 +87,7 @@
       <p style="position:absolute;bottom:0;left:0;right:0;padding:1.25rem 1.5rem;color:rgba(255,255,255,.9);font-size:.875rem;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:3;">{{ . }}</p>
       {{- end -}}
     </section>
+    {{- end -}}
     {{- end -}}
 
     {{/* ── Section 2: Featured row ── */}}
