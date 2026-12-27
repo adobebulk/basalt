@@ -197,8 +197,9 @@ This gates `/admin` and `/api/*` behind a login so only you can reach them. **Do
 2. Set the **Application domain** to your domain (e.g. `photos.yourdomain.com`).
 3. Set **Path** to `/admin*` — this protects the admin UI.
 4. Add a second application (or use path rules) covering `/api*` — this protects the API.
-5. Under **Policies**, create an Allow policy with the condition: **Emails → is → your@email.com**.
-6. Save. Cloudflare will now show a login screen for those paths — everyone else gets a 403.
+5. Add your project's `<project>.pages.dev` address and its previews (`*.<project>.pages.dev`) with the same two paths. They serve the same admin and API, and nothing in the code asks for a login, so without this **anyone can open your admin there**.
+6. Under **Policies**, create an Allow policy with the condition: **Emails → is → your@email.com**.
+7. Save, then open `https://<project>.pages.dev/admin` in a private window to check that it asks you to log in. Cloudflare will now show a login screen for those paths — everyone else gets a 403.
 
 Everything under `/` and `/assets/*` stays public automatically (no policy = no gate).
 

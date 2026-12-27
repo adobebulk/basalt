@@ -93,7 +93,7 @@ are included in the CSS build. Do not fork `functions/` or `admin/` in the insta
 
 1. New GitHub repo. Copy this engine (or add it as a submodule) and replace
    `wrangler.toml` name, `GITHUB_REPO`, `PUBLIC_ORIGIN`, and R2 bucket names.
-2. Own Pages project, R2 pair, deploy-hook **secret**, Access app. Do not reuse
+2. Own Pages project, R2 pair, deploy-hook **secret**, Access app (covering the custom domain, `<project>.pages.dev` and `*.<project>.pages.dev`). Do not reuse
    photos or ctsmith.org bindings.
 3. Copy `examples/blog/basalt.yaml` → `site/data/basalt.yaml` (or edit in place).
 4. Overlay templates if the default posts homepage is not enough.

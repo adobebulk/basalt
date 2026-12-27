@@ -342,10 +342,13 @@ function queue(key, job) {
   next.then(done, done);
   return next;
 }
+// Counts photo edits per series, so a list requested before an edit can't undo it on screen.
+const edits = {};
 const settle = () => Promise.allSettled([...queues.values()]);
 
 /** Run a write, say what happened, and refresh the list of unpublished changes. */
 async function save(key, job, { ok, fail = 'That wasn’t saved' } = {}) {
+  edits[key] = (edits[key] || 0) + 1;
   try {
     const result = await queue(key, job);
     if (ok) toast(ok);
@@ -391,8 +394,19 @@ async function loadSeries() {
   state.loaded.series = true;
 }
 async function loadPhotos(slug) {
-  const known = new Map((state.photos[slug] || []).map((p) => [p.id, p.ar]));
-  state.photos[slug] = (await api('GET', at('projects', slug, 'photos'))).map((p) => ({ ...p, ar: known.get(p.id) }));
+  const key = `photos/${slug}`;
+  let list, seen;
+  // Wait behind writes already on their way, and ask again if another started meanwhile.
+  do {
+    seen = edits[key];
+    list = await queue(key, () => api('GET', at('projects', slug, 'photos')));
+  } while (edits[key] !== seen);
+  // These live only here: the picture's true shape, the blue mark, and words that failed to save.
+  const known = new Map((state.photos[slug] || []).map((p) => [p.id, p]));
+  state.photos[slug] = list.map((p) => {
+    const { ar, unpublished, unsaved } = known.get(p.id) || {};
+    return { ...p, ar, unpublished, unsaved };
+  });
   const s = seriesBy(slug);
   if (s) { s.photoCount = state.photos[slug].length; s.preview = state.photos[slug].slice(0, 6); s.coverPhoto = photoBy(slug, s.cover) || state.photos[slug][0] || null; }
   return state.photos[slug];
@@ -430,6 +444,8 @@ function describeChanges(list) {
   return [...found.values()];
 }
 
+// Each edit gets a higher number, so publishing clears only marks made before it began.
+let stamp = 0;
 let changesAsk = 0;
 async function refreshChanges() {
   const mine = ++changesAsk;
@@ -492,11 +508,12 @@ async function publish() {
   if (state.dirty && !(await ask('Publish without your latest words?', 'What you’re writing hasn’t been saved, so it won’t be included.', 'Publish anyway', { danger: false }))) return;
   setDeploy({ state: 'busy', text: 'Publishing to the site' });
   await settle();
+  const upTo = stamp;
   try {
     const before = await deployStatus();
     await api('POST', '/rebuild');
-    for (const list of Object.values(state.photos)) for (const p of list) delete p.unpublished;
-    document.querySelectorAll('.tile.unpublished').forEach((t) => t.classList.remove('unpublished'));
+    for (const list of Object.values(state.photos)) for (const p of list) if (p.unpublished <= upTo) delete p.unpublished;
+    document.querySelectorAll('.tile.unpublished').forEach((t) => t.classList.toggle('unpublished', Boolean(photoBy(route.slug, t.dataset.id)?.unpublished)));
     watchDeploy({ beforeId: before?.configured ? before.id : null });
   } catch (e) {
     setDeploy({ state: 'failed', text: 'Publishing failed. Nothing was lost.' });
@@ -548,6 +565,7 @@ async function show() {
   drawNav();
   if (same && r.view === 'series') { markSelected(); drawSide(); drawBar(); return; }
   drawn = { view: r.view, slug: r.slug };
+  menuItems = null; // read again below, so an old copy is never edited
   draw();
   $('main').scrollTop = 0; $('screen').scrollTop = 0;
   const here = () => route.view === r.view && route.slug === r.slug;
@@ -560,10 +578,24 @@ async function show() {
 }
 
 function draw() { drawMain(); drawSide(); drawBar(); }
+/** Replace a panel, but keep the self-saving field someone is typing in, words and cursor included. */
+function fill(box, html) {
+  const el = document.activeElement;
+  if (!el?.dataset?.save || !box.contains(el)) { box.innerHTML = html; return; }
+  const same = (x) => ['save', 'slug', 'id', 'key', 'index', 'item'].every((k) => x.dataset[k] === el.dataset[k]);
+  const { selectionStart, selectionEnd } = el, tmp = document.createElement('template');
+  tmp.innerHTML = html;
+  const twin = [...tmp.content.querySelectorAll('[data-save]')].find(same);
+  if (!twin) saveField(el);
+  twin?.replaceWith(el);
+  box.replaceChildren(tmp.content);
+  if (twin) { el.focus({ preventScroll: true }); el.setSelectionRange(selectionStart, selectionEnd); }
+}
 function drawMain() {
-  if (state.dirty) return; // never redraw over unsaved words
+  // Never redraw over unsaved words. The menu saves itself, so it still has to keep up.
+  if (state.dirty) return drawMenu();
   const main = $('main');
-  main.innerHTML = screens[route.view].main();
+  fill(main, screens[route.view].main());
   main.classList.toggle('editing', ['posts', 'pages'].includes(route.view) && Boolean(route.slug));
 }
 function drawSide() {
@@ -571,7 +603,7 @@ function drawSide() {
   const html = screens[route.view].side();
   const screen = $('screen');
   screen.className = `${route.view} ${html ? 'has-side' : 'no-side'} ${route.view === 'series' && route.id ? 'full' : ''}`;
-  $('side').innerHTML = html;
+  fill($('side'), html);
   $('side').hidden = !html && phone.matches;
 }
 
@@ -677,7 +709,7 @@ function photoPanel(s, p) {
     ${area('Note', p.unsaved?.body ?? p.body, 3, `data-save="body" data-saved="${esc(p.body)}" ${ids}`)}
     <div>${check('Cover of this series', s.cover === p.id, `data-toggle="cover" ${ids} ${s.cover === p.id ? 'disabled' : ''}`)}
       ${gallery() ? check('Top photo on the homepage', state.settings.heroPhotoKey === `${s.slug}/${p.id}`, `data-toggle="hero" ${ids}`) + check('Feature on the homepage', featured, `data-toggle="feature" ${ids}`) : ''}
-      ${check('Let visitors download the original', p.downloadable, `data-toggle="downloadable" ${ids}`)}</div>
+      ${check('Let visitors download the original', p.downloadable ?? s.downloadsDefault, `data-toggle="downloadable" ${ids}`)}</div>
     <div class="pair">${btn('Move earlier', 'nudge', { by: -1, off: i === 0 })}${btn('Move later', 'nudge', { by: 1, off: i === photos.length - 1 })}</div>
     <div class="between">${link('Remake this photo', 'rebake')}${link('Delete photo', 'delete-photo', { red: true })}</div>`;
 }
@@ -737,24 +769,25 @@ screens.pool = {
 };
 
 // ── Posts and pages ──────────────────────────────────────────────
+const NEW = '+new'; // in the address of a blank editor; no real slug can contain a plus
 let editor = null; // the post or page being written, as last loaded
 const cleanBody = (s) => String(s || '').replace(/^(\r?\n)+/, ''); // the blank line after front matter
 
+const editing = (view) => (route.slug && editor?.view === view && (editor.slug || NEW) === route.slug ? editor : null);
+const writingRows = (view, list) => list.map((p) => `<button type="button" data-act="go" data-view="${view}" data-slug="${esc(p.slug)}"${p.slug === route.slug ? ' aria-current="true"' : ''}><span>${esc(p.title)}</span><span>${p.draft ? 'Hidden' : view === 'posts' ? when(p.date) : `/${esc(p.slug)}/`}</span></button>`).join('');
 function writingScreen({ view, one, many, list, load }) {
   return {
     async load(r) {
-      await Promise.all([load(), state.loaded.settings ? null : loadSettings()]);
       if (!r.slug) editor = null;
-      else if (r.slug === 'new') editor = { view, slug: null, title: '', excerpt: '', body: '', draft: true };
-      else {
-        const e = await api('GET', at(view, r.slug));
-        editor = { ...e, view, slug: r.slug, body: cleanBody(e.body) };
-      }
+      else if (r.slug === NEW) editor = { view, slug: null, title: '', excerpt: '', body: '', draft: true };
+      const [e] = await Promise.all([r.slug && r.slug !== NEW ? api('GET', at(view, r.slug)) : null, load(), state.loaded.settings ? null : loadSettings()]);
+      // A slow answer must not replace what has been opened, or written, since.
+      if (e && route.view === view && route.slug === r.slug && !state.dirty) editor = { ...e, view, slug: r.slug, body: cleanBody(e.body) };
     },
     main() {
-      const e = route.slug && editor?.view === view && (editor.slug || 'new') === route.slug ? editor : null;
-      const rows = list().map((p) => `<button type="button" data-act="go" data-view="${view}" data-slug="${esc(p.slug)}"${p.slug === route.slug ? ' aria-current="true"' : ''}><span>${esc(p.title)}</span><span>${p.draft ? 'Hidden' : view === 'posts' ? when(p.date) : `/${esc(p.slug)}/`}</span></button>`).join('');
-      return `<div class="head list-head"><div><h1>${many}</h1><p>${state.loaded[view] ? plural(list().length, one) : ''}</p></div>${btn(`Write a ${one}`, 'go', { cls: 'ink', view, slug: 'new' })}</div>
+      const e = editing(view);
+      const rows = writingRows(view, list());
+      return `<div class="head list-head"><div><h1>${many}</h1><p>${state.loaded[view] ? plural(list().length, one) : ''}</p></div>${btn(`Write a ${one}`, 'go', { cls: 'ink', view, slug: NEW })}</div>
         ${!state.loaded[view] ? loading : rows ? `<div class="rows">${rows}</div>` : `<div class="empty list-head">No ${many.toLowerCase()} yet.</div>`}
         ${!route.slug ? '' : !e ? loading : `${back(many, view)}
         <div class="paper" data-guard>${input('Title', e.title, 'id="w-title"')}
@@ -763,7 +796,7 @@ function writingScreen({ view, one, many, list, load }) {
           <p class="hint">You can use Markdown for headings, links and lists.</p></div>`}`;
     },
     side() {
-      const e = route.slug && editor?.view === view ? editor : null;
+      const e = editing(view);
       if (!e) return phone.matches ? '' : `<h2>${many}</h2><p class="hint">Pick a ${one} to edit it, or write a new one.</p>`;
       const featured = (state.settings.featured || []).some((f) => f.type === 'post' && f.slug === e.slug);
       return `<div data-guard style="display:flex;flex-direction:column;gap:14px"><h2>${one === 'post' ? 'Post' : 'Page'} details</h2>
@@ -778,46 +811,61 @@ function writingScreen({ view, one, many, list, load }) {
 screens.posts = writingScreen({ view: 'posts', one: 'post', many: 'Posts', list: () => state.posts, load: () => loadPosts() });
 screens.pages = writingScreen({ view: 'pages', one: 'page', many: 'Pages', list: () => state.pages, load: () => loadPages() });
 
+/** Everything in the open editor, as the API wants it. */
+function written() {
+  const body = { title: $('w-title').value.trim(), body: $('w-body').value, draft: !$('w-shown').checked };
+  if ($('w-excerpt')) body.excerpt = $('w-excerpt').value.trim();
+  if ($('w-featured')) body.featured = $('w-featured').checked;
+  return body;
+}
 async function saveWriting(button) {
-  const { view } = editor, one = view === 'posts' ? 'post' : 'page';
-  const title = $('w-title').value.trim();
-  if (!title) { toast(`Give the ${one} a title first.`, true); $('w-title').focus(); return; }
-  const body = { title, body: $('w-body').value, draft: !$('w-shown').checked };
-  if (view === 'posts') body.excerpt = $('w-excerpt').value.trim();
-  const box = $('w-featured'), featured = box?.checked;
-  if (box) body.featured = featured;
+  // The person may open something else before this finishes, so hold on to what is being saved.
+  const doc = editor, { view } = doc, one = view === 'posts' ? 'post' : 'page', body = written();
+  if (!body.title) { toast(`Give the ${one} a title first.`, true); $('w-title').focus(); return; }
+  const open = () => editor === doc && route.view === view;
+  // A post can exist even if a later step fails; saving again must update it, not create it twice.
+  const created = (slug) => {
+    doc.slug = slug;
+    if (!open()) return;
+    history.replaceState(null, '', hashOf({ view, slug }));
+    route.slug = drawn.slug = slug;
+  };
   button.disabled = true;
-  let slug = editor.slug;
   try {
     await queue('settings', async () => {
-      if (!slug) {
-        slug = (await api('POST', '/' + view, body)).slug;
+      if (!doc.slug) {
+        created((await api('POST', '/' + view, body)).slug);
         // The API always creates posts hidden.
-        if (view === 'posts' && !body.draft) await api('PATCH', at(view, slug), { draft: false });
-      } else await api('PATCH', at(view, slug), body);
-      if (!box) return;
+        if (view === 'posts' && !body.draft) await api('PATCH', at(view, doc.slug), { draft: false });
+      } else await api('PATCH', at(view, doc.slug), body);
+      if (body.featured === undefined) return;
       const s = await api('GET', '/settings');
       const list = Array.isArray(s.featured) ? s.featured : [];
-      const isIt = (f) => f.type === 'post' && f.slug === slug;
-      if (featured !== list.some(isIt)) state.settings = await api('PATCH', '/settings', { featured: featured ? [{ type: 'post', slug, label: '' }, ...list] : list.filter((f) => !isIt(f)) });
+      const isIt = (f) => f.type === 'post' && f.slug === doc.slug;
+      if (body.featured !== list.some(isIt)) state.settings = await api('PATCH', '/settings', { featured: body.featured ? [{ type: 'post', slug: doc.slug, label: '' }, ...list] : list.filter((f) => !isIt(f)) });
     });
+    Object.assign(doc, body);
+    // Anything typed while the save was on its way is still unsaved.
+    if (open() && JSON.stringify(written()) === JSON.stringify(body)) state.dirty = false;
     toast(`${one === 'post' ? 'Post' : 'Page'} saved.`);
-    // Keep anything typed while the save was on its way.
-    if ($('w-body')?.value === body.body && $('w-title')?.value.trim() === title) {
-      state.dirty = false;
-      drawn = {};
-      go(view, slug, null, { replace: true });
-    } else if (!editor.slug) { editor.slug = slug; history.replaceState(null, '', hashOf({ view, slug })); route.slug = slug; drawn.slug = slug; }
     refreshChanges();
+    await (view === 'posts' ? loadPosts() : loadPages()).catch(() => {});
+    drawNav();
+    // Refresh around the text, never the text itself.
+    if (open()) {
+      const rows = $('main').querySelector('.rows'), count = $('main').querySelector('.list-head p');
+      if (count) count.textContent = plural((view === 'posts' ? state.posts : state.pages).length, one);
+      if (rows) rows.innerHTML = writingRows(view, view === 'posts' ? state.posts : state.pages);
+      else drawMain();
+      drawSide();
+    }
   } catch (e) {
-    // A post can exist even if a later step failed; saving again must update it, not create it twice.
-    if (slug && !editor.slug) { editor.slug = slug; history.replaceState(null, '', hashOf({ view, slug })); route.slug = slug; drawn.slug = slug; }
     toast(`The ${one} wasn’t saved: ${e.message}.`, true);
   } finally { button.disabled = false; }
 }
 
 // ── Homepage, menu and site details ──────────────────────────────
-let splash = null, menuItems = [];
+let splash = null, menuItems = null;
 screens.homepage = {
   async load() {
     await Promise.all([loadSettings(), state.loaded.series ? null : loadSeries(), loadPosts(), navEditable() ? loadPages() : null]);
@@ -843,7 +891,7 @@ screens.homepage = {
     // On a splash site the name and tagline beside this are the site's title and description.
     const splashy = state.config.homepage === 'splash';
     return `<h2>Site details</h2>${splashy ? '' : input('Site title', s.title, 'data-save="site" data-key="title"')}
-      ${on('series') ? input('Menu label for your series', s.navLabel, 'data-save="site" data-key="navLabel"') : ''}
+      ${on('series') || (on('posts') && !navEditable()) ? input(`Menu label for your ${on('series') ? 'series' : 'posts'}`, s.navLabel, 'data-save="site" data-key="navLabel"') : ''}
       ${input('Your name, in the footer', s.photographer, 'data-save="site" data-key="photographer"')}
       ${splashy ? '' : area('Description', s.description, 3, 'data-save="site" data-key="description"')}`;
   },
@@ -864,14 +912,15 @@ function galleryHome() {
     ${on('posts') && posts.length ? `<section><h2>Recent posts</h2><ul>${posts.map((p) => `<li>${link(p.title, 'go', { view: 'posts', slug: p.slug })}</li>`).join('')}</ul></section>` : ''}
   </div>`;
 }
+const featuredKey = (f) => [f.type, f.slug, f.photoId || ''].join('/');
 function featuredItem(f, i, all) {
   const photo = f.type === 'photo' ? photoBy(f.slug, f.photoId) : f.type === 'series' ? seriesBy(f.slug)?.coverPhoto : null;
   const name = f.type === 'post' ? state.posts.find((p) => p.slug === f.slug)?.title || f.slug
     : f.type === 'series' ? seriesName(f.slug) : photo?.caption || `Photo from ${seriesName(f.slug)}`;
   return `<div>${f.type === 'post' ? `<span class="thumb words">${esc(name)}</span>` : thumb(photo)}
     <span class="name">${f.type === 'post' ? 'Post' : esc(name)}</span>
-    <label class="field">Name shown<input type="text" value="${esc(f.label)}" placeholder="${esc(name)}" data-save="featured-label" data-index="${i}"></label>
-    <div class="item-acts">${icon('back', `Move ${name} earlier`, 'move-featured', { index: i, by: -1, off: i === 0 })}${icon('next', `Move ${name} later`, 'move-featured', { index: i, by: 1, off: i === all.length - 1 })}${icon('close', `Stop featuring ${name}`, 'unfeature', { index: i })}</div></div>`;
+    <label class="field">Name shown<input type="text" value="${esc(f.label)}" placeholder="${esc(name)}" data-save="featured-label" data-item="${esc(featuredKey(f))}"></label>
+    <div class="item-acts">${icon('back', `Move ${name} earlier`, 'move-featured', { item: featuredKey(f), by: -1, off: i === 0 })}${icon('next', `Move ${name} later`, 'move-featured', { item: featuredKey(f), by: 1, off: i === all.length - 1 })}${icon('close', `Stop featuring ${name}`, 'unfeature', { item: featuredKey(f) })}</div></div>`;
 }
 const splashEditor = () => !splash ? loading : `<div class="paper" data-guard>${input('Name', splash.title, 'id="s-title"')}${input('Tagline', splash.tagline, 'id="s-tagline"')}
   ${area('Text below, if you want any', splash.body, 8, 'id="s-body"')}
@@ -888,22 +937,25 @@ function currentMenu() {
   ];
 }
 const menuDefault = (m) => m.type === 'page' ? state.pages.find((p) => p.slug === m.slug)?.title || m.slug : m.type === 'series' ? state.settings.navLabel || 'Series' : 'Link';
-function menuEditor() {
+const menuEditor = () => `<div class="paper" id="menu-box">${menuHtml()}</div>`;
+function drawMenu() { if ($('menu-box')) fill($('menu-box'), menuHtml()); }
+function menuHtml() {
+  if (!menuItems) return `<section><h2>Menu</h2>${loading}</section>`;
   const pages = state.pages.filter((p) => !menuItems.some((m) => m.type === 'page' && m.slug === p.slug));
-  return `<div class="paper"><section><h2>Menu</h2>
+  return `<section><h2>Menu</h2>
     ${menuItems.length ? `<div>${menuItems.map((m, i) => `<div class="menu-row">
       ${input(m.type === 'link' ? 'Link name' : m.type === 'page' ? 'Page' : 'Series', m.label, `placeholder="${esc(menuDefault(m))}" data-save="menu" data-index="${i}" data-key="label"`)}
       ${m.type === 'link' ? input('Address', m.url, `data-save="menu" data-index="${i}" data-key="url" inputmode="url"`) : `<span class="hint" style="padding-bottom:12px">${m.type === 'page' ? `/${esc(m.slug)}/` : '/projects/'}</span>`}
       <span style="display:flex">${icon('up', 'Move up', 'menu-move', { index: i, by: -1, off: i === 0 })}${icon('down', 'Move down', 'menu-move', { index: i, by: 1, off: i === menuItems.length - 1 })}${icon('close', 'Remove from the menu', 'menu-remove', { index: i })}</span></div>`).join('')}</div>` : '<p class="hint">The menu is empty.</p>'}
     <div class="chips">${pages.map((p) => btn(`Add ${p.title}`, 'menu-add', { type: 'page', slug: p.slug })).join('')}
-      ${on('series') && !menuItems.some((m) => m.type === 'series') ? btn('Add series', 'menu-add', { type: 'series' }) : ''}${btn('Add a link', 'menu-link')}</div></section></div>`;
+      ${on('series') && !menuItems.some((m) => m.type === 'series') ? btn('Add series', 'menu-add', { type: 'series' }) : ''}${btn('Add a link', 'menu-link')}</div></section>`;
 }
 const goodUrl = (u) => /^(https?:\/\/|\/)/i.test(u);
 async function saveMenu(items) {
   menuItems = items;
-  drawMain();
+  drawMenu();
   const ok = await patchSettings(() => ({ nav: items }), { ok: 'Menu saved.', fail: 'The menu wasn’t saved' });
-  if (!ok) { menuItems = currentMenu(); drawMain(); }
+  if (!ok) { menuItems = currentMenu(); drawMenu(); }
 }
 
 // ── Picking a photo, series or post ──────────────────────────────
@@ -1015,8 +1067,8 @@ function saveField(el) {
   } else if (kind === 'site') {
     patchSettings(() => ({ [key]: text }), { ok: 'Site details saved.' }).then((ok) => { if (ok) drawNav(); else undo(); });
   } else if (kind === 'featured-label') {
-    const f = state.settings.featured[el.dataset.index];
-    patchSettings((s) => ({ featured: s.featured.map((x) => (x.type === f.type && x.slug === f.slug && x.photoId === f.photoId ? { ...x, label: text } : x)) }), { ok: 'Name saved.' }).then((ok) => { if (!ok) undo(); });
+    const { item } = el.dataset;
+    patchSettings((s) => ({ featured: s.featured.map((x) => (featuredKey(x) === item ? { ...x, label: text } : x)) }), { ok: 'Name saved.' }).then((ok) => { if (!ok) undo(); });
   } else if (kind === 'menu') {
     const item = menuItems[el.dataset.index];
     if (key === 'url' && !goodUrl(text)) { undo(); toast('An address starts with https:// or /.', true); return; }
@@ -1030,7 +1082,7 @@ function saveField(el) {
 function flushField() { const el = document.activeElement; if (el?.dataset?.save) saveField(el); }
 
 function markUnpublished(slug, p) {
-  p.unpublished = true;
+  p.unpublished = ++stamp;
   if (route.view !== 'series' || route.slug !== slug) return;
   const t = $('main').querySelector(`.tile[data-id="${CSS.escape(p.id)}"]`);
   if (!t) return;
@@ -1064,11 +1116,18 @@ const toggles = {
     if (ok) { seriesBy(slug).draft = draft; drawNav(); if (route.slug === slug) drawMain(); }
     return ok;
   },
-  attach: (el, { slug }) => el.value && setSeriesPosts(slug, [...(seriesBy(slug).seriesPosts || []), { slug: el.value, label: '' }], 'Post added to the series.'),
+  attach(el, { slug }) {
+    const post = el.value;
+    return post && setSeriesPosts(slug, (l) => [...l.filter((p) => p.slug !== post), { slug: post, label: '' }], 'Post added to the series.');
+  },
 };
-async function setSeriesPosts(slug, seriesPosts, ok) {
-  const done = await save(`photos/${slug}`, () => api('PATCH', at('projects', slug), { seriesPosts }), { ok });
-  if (done) seriesBy(slug).seriesPosts = seriesPosts;
+async function setSeriesPosts(slug, change, ok) {
+  const done = await save(`photos/${slug}`, async () => {
+    // Worked out when its turn comes, so two quick changes both count.
+    const seriesPosts = change(seriesBy(slug).seriesPosts || []);
+    await api('PATCH', at('projects', slug), { seriesPosts });
+    seriesBy(slug).seriesPosts = seriesPosts;
+  }, { ok });
   if (route.slug === slug) drawSide();
   return done;
 }
@@ -1187,7 +1246,11 @@ async function upload(key, files) {
       form.append('photos', await resizeForUpload(file));
       const res = await api('POST', inPool ? '/pool' : at('projects', key, 'photos'), form);
       if (inPool) state.pool.raw.unshift(...res.uploaded);
-      else { added.unshift(...res.uploaded.map((p) => ({ ...p, unpublished: true }))); state.photos[key] = [...res.uploaded.map((p) => ({ ...p, unpublished: true })), ...(state.photos[key] || [])]; }
+      else {
+        const fresh = res.uploaded.map((p) => ({ ...p, unpublished: ++stamp }));
+        added.push(...fresh);
+        state.photos[key] = [...fresh, ...(state.photos[key] || [])];
+      }
     } catch (e) { state.problems[key].push(`${file.name}: ${e.message}`); }
     up.done++;
     const w = up.waiting.shift();
@@ -1196,7 +1259,7 @@ async function upload(key, files) {
     paint();
   }
   delete state.uploads[key];
-  if (added.length) await putFirst(key, added.reverse().map((p) => p.id));
+  if (added.length) await putFirst(key, added.map((p) => p.id));
   if (inPool) { drawNav(); paint(); }
   refreshChanges();
   if (!state.problems[key].length) toast(inPool ? `${plural(files.length, 'photo')} added to the pool.` : `${plural(added.length, 'photo')} added at the top.`);
@@ -1205,6 +1268,7 @@ async function upload(key, files) {
 async function putFirst(slug, ids) {
   await loadPhotos(slug).catch(() => {});
   const list = state.photos[slug] || [], first = ids.map((id) => list.find((p) => p.id === id)).filter(Boolean);
+  first.forEach((p) => { p.unpublished ||= ++stamp; });
   const s = seriesBy(slug);
   // The server makes the first photo of an empty series its cover.
   if (s && !s.cover && first[0]) { s.cover = first[0].id; s.coverPhoto = first[0]; }
@@ -1288,7 +1352,7 @@ const actions = {
     await loadSettings().catch(() => {});
     go('series', null, null, { replace: true });
   },
-  detach: (b, d) => setSeriesPosts(route.slug, (seriesBy(route.slug).seriesPosts || []).filter((p) => p.slug !== d.post), 'Post removed from the series.'),
+  detach: (b, d) => setSeriesPosts(route.slug, (l) => l.filter((p) => p.slug !== d.post), 'Post removed from the series.'),
 
   // Pool
   pick(b, d) { if (!state.picked.delete(d.id)) state.picked.add(d.id); b.setAttribute('aria-pressed', String(state.picked.has(d.id))); drawSide(); },
@@ -1357,8 +1421,11 @@ const actions = {
   },
   async 'clear-hero'() { await patchSettings(() => ({ heroPhotoKey: '', heroLink: '' }), { ok: 'Top photo removed.' }); if (route.view === 'homepage') drawMain(); },
   'add-featured': () => addFeatured(),
-  'move-featured'(b, d) { const i = Number(d.index), to = i + Number(d.by); changeFeatured((l) => { const n = l.slice(); [n[i], n[to]] = [n[to], n[i]]; return n; }); },
-  unfeature(b, d) { const i = Number(d.index); changeFeatured((l) => l.filter((_, x) => x !== i), 'No longer featured.'); },
+  'move-featured'(b, d) {
+    // By name, not position: the list may have changed since this button was drawn.
+    changeFeatured((l) => { const n = l.slice(), i = n.findIndex((f) => featuredKey(f) === d.item), to = i + Number(d.by); if (i >= 0 && n[to]) [n[i], n[to]] = [n[to], n[i]]; return n; });
+  },
+  unfeature(b, d) { changeFeatured((l) => l.filter((f) => featuredKey(f) !== d.item), 'No longer featured.'); },
   async 'save-splash'(b) {
     const title = $('s-title').value.trim();
     if (!title) return toast('The homepage needs a name.', true);
@@ -1368,7 +1435,7 @@ const actions = {
     b.disabled = false;
     if (!ok) return;
     splash = next;
-    if ($('s-body')?.value === next.body) state.dirty = false;
+    if ($('s-body')?.value === next.body && $('s-title').value.trim() === next.title && $('s-tagline').value.trim() === next.tagline) state.dirty = false;
     await loadSettings().catch(() => {});
     drawNav(); drawSide();
   },

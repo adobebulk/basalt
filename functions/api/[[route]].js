@@ -36,6 +36,7 @@ import {
   slugify,
   nextPhotoId,
   photoIdHighWater,
+  withDraftCascade,
 } from "../_lib/manifest.js";
 
 // ─── Response helpers ────────────────────────────────────────────────────────
@@ -445,7 +446,7 @@ async function updateManifest(env, slug, mutate, { init } = {}) {
 
     const { write, result } = mutate(data);
     if (!write) return result;
-    const stored = await env.stagingBucket.put(stagedKey, serializeFrontMatter(write, body ?? ""), {
+    const stored = await env.stagingBucket.put(stagedKey, serializeFrontMatter(withDraftCascade(write), body ?? ""), {
       httpMetadata: { contentType: "text/plain; charset=utf-8" },
       onlyIf: new Headers(staged ? { "If-Match": staged.httpEtag } : { "If-None-Match": "*" }),
     });
@@ -572,6 +573,7 @@ export async function onRequest(ctx) {
             cover:       data.cover       ?? "",
             photoCount:  photos.length,
             seriesPosts: data.seriesPosts ?? [],
+            downloadsDefault: data.downloadsDefault === true,
             // Enough to draw a cover and a strip of thumbnails without a request per series.
             coverPhoto:  coverPhoto ? thumb(coverPhoto) : null,
             preview:     photos.slice(0, 6).map(thumb),

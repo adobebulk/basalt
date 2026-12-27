@@ -84,7 +84,8 @@ enter it as a binding/secret in step 6.
 7. **Set up Cloudflare Access** (Zero Trust → Access → Applications): a **self-hosted application**
    on `photos.ctsmith.org` covering paths `/admin*` and `/api*`, with a policy that allows your
    email. Leave `/` and `/assets/*` public. **Do this before Phase 2 ships**, so the admin is never
-   open to the internet.
+   open to the internet. Cover `<project>.pages.dev` and `*.<project>.pages.dev` the same way: they serve
+   the same admin and API.
 
 8. **Re-deploy** so the Functions pick up the new bindings (push any commit, or hit the deploy hook).
 

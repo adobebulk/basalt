@@ -193,6 +193,8 @@ seriesPosts:               # optional list of posts attached to this series
 ---
 ```
 
+`cascade: { draft: true }` is added and removed by the API along with `draft: true`, so a hidden series hides its photo pages too.
+
 Photo order = array order (reorder freely without renaming; permalinks key off the fixed `id`).
 
 **R2 object layout, per photo** (`<series>/<id>/...`):
@@ -317,10 +319,11 @@ All routes implemented in `functions/api/[[route]].js`. Write routes stage to `_
 
 - `admin/public/index.html` is the source; `site/static/admin/index.html` is an identical copy. No build step, no dependencies beyond the Schibsted Grotesk web font.
 - Screens (`screens` object, addressed by hash such as `#/series/<slug>/<photo id>`): Series, Pool, Posts, Pages, Homepage. `site/data/basalt.yaml` decides which exist. From 900px wide there are three panes (list, sheet of photos, details); below that, one screen at a time with bottom tabs.
-- **Blue means "in progress":** the selected photo, and anything visitors can't see yet. Don't use it for decoration.
+- **Blue means "in progress":** the selected photo, and anything visitors can't see yet. Photo captions turn blue for edits made since the page was loaded; the publish box always lists everything pending. Don't use it for decoration.
 - Fields with `data-save` save themselves when left (`saveField`); checkboxes with `data-toggle` save on change and flip back if the save fails. Posts, pages and the splash editor have a Save button, and `state.dirty` guards against leaving with unsaved words.
 - Writes go through `queue(key, job)`, one at a time per key. Anything that can touch `settings.yaml` (including deletes, which clean up references) uses the `settings` key because settings are read-modify-write.
 - The API appends uploads to the end of a series; the admin then moves them to the top with `photoOrder` (`putFirst`).
+- Requests overlap. Capture what a save is for before awaiting, check the screen is still the same before touching it, address list items by name and not position, and use `loadPhotos` (which waits behind pending writes).
 - Escape everything interpolated into HTML with `esc()`.
 
 ---
@@ -371,8 +374,9 @@ During local `wrangler pages dev`, logs print to the terminal.
 
 ### v0.5.0 — CURRENT
 - Redesigned admin. Photos sit uncropped on a sheet with their details beside them (full screen on a phone); drag to reorder; Return in a caption moves to the next photo; "Publish changes" replaces "Rebuild" and names what is unpublished; the Homepage screen replaces Settings and holds the top photo, featured items, splash words and menu.
-- `GET /api/staging` also returns `changes` (path + write/delete); `GET /api/projects` also returns `coverPhoto` and `preview`. Existing fields are unchanged.
+- `GET /api/staging` also returns `changes` (path + write/delete); `GET /api/projects` also returns `coverPhoto` and `preview` and `downloadsDefault`. Existing fields are unchanged.
 - New uploads and photos moved from the pool now go to the top of a series instead of the end.
+- Fix: photo pages of hidden series and of the pool were still built and listed in the sitemap. Manifests now carry `cascade: { draft: true }` whenever `draft` is true (`withDraftCascade`). A manifest that is already hidden gets it on its next write.
 - Docs: corrected the security model, which said there was no other address to reach the admin by.
 
 ### v0.4.4
